@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Vendored browser distribution; see public/live2d/widget/README.md.
     "public/live2d/widget/**",
+    // Vendored Live2D Cubism Core runtime.
+    "public/live2d/cubism/live2dcubismcore.min.js",
   ]),
 ]);
 
