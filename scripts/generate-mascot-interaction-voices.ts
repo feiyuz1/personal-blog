@@ -12,6 +12,7 @@ import {
   MASCOT_INTERACTION_VOICE_PROFILE,
   MASCOT_INTERACTION_VOICES,
   mascotInteractionVoiceUrl,
+  type MascotInteractionVoiceId,
 } from "../src/features/mascot/core/interaction-voices";
 import { getMascotTTSConfig } from "../src/features/mascot/core/config";
 import { createMascotTTSProvider } from "../src/features/mascot/tts";
@@ -70,6 +71,17 @@ async function readValidAudio(file: string, maxBytes = MAX_CACHED_AUDIO_BYTES) {
   }
 }
 
+async function checkApprovedWav(id: MascotInteractionVoiceId, hash: string) {
+  const url = mascotInteractionVoiceUrl(id);
+  const wav = await readValidAudio(
+    path.join(process.cwd(), "public", url.slice(1)),
+    MAX_APPROVED_WAV_BYTES,
+  );
+  if (!wav || sha256(wav) !== hash) {
+    throw new Error(`审核通过的 WAV 缺失或损坏：${id}。请恢复审核文件。`);
+  }
+}
+
 async function checkAssets() {
   const version = expectedVersion();
   if (MASCOT_INTERACTION_VOICE_VERSION !== version) {
@@ -85,16 +97,8 @@ async function checkAssets() {
   const directory = audioDirectory(version);
   for (const voice of MASCOT_INTERACTION_VOICES) {
     if ("approvedWavSha256" in voice) {
-      const url = mascotInteractionVoiceUrl(voice.id);
-      const wav = await readValidAudio(
-        path.join(process.cwd(), "public", url.slice(1)),
-        MAX_APPROVED_WAV_BYTES,
-      );
-      if (!wav || sha256(wav) !== voice.approvedWavSha256) {
-        throw new Error(
-          `审核通过的 WAV 缺失或损坏：${voice.id}。请恢复审核文件。`,
-        );
-      }
+      await checkApprovedWav(voice.id, voice.approvedWavSha256);
+      continue;
     }
 
     const file = path.join(directory, `${voice.id}.mp3`);
@@ -188,6 +192,12 @@ async function generateAssets() {
   await mkdir(directory, { recursive: true });
 
   for (const [index, voice] of MASCOT_INTERACTION_VOICES.entries()) {
+    // 审核过的 WAV 已是正式资源，无需为同一台词重新生成 MP3。
+    if ("approvedWavSha256" in voice) {
+      await checkApprovedWav(voice.id, voice.approvedWavSha256);
+      continue;
+    }
+
     const file = path.join(directory, `${voice.id}.mp3`);
     let data: Buffer | undefined = await readValidAudio(file);
     if (!data) {
