@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "prebuild": "npm run check:standalone && npm run mascot:check-voices && npm run mascot:check-player && npm run mascot:check-chat-stream && npm run mascot:check-tts",
+    "prebuild": "npm run check:standalone && npm run mascot:check-voices && npm run mascot:check-player && npm run mascot:check-chat-stream && npm run mascot:check-tts && npm run mascot:check-quota",
     "build": "next build",
     "postbuild": "node scripts/prepare-standalone.mjs",
     "prestart": "node scripts/prepare-standalone.mjs",
@@ -24,6 +24,8 @@
     "mascot:check-player": "tsx scripts/check-mascot-interaction-player.ts",
     "mascot:check-chat-stream": "tsx scripts/check-mascot-chat-stream.ts",
     "mascot:check-tts": "tsx scripts/check-mascot-tts.ts",
+    "mascot:check-quota": "tsx scripts/check-mascot-quota-core.ts",
+    "mascot:check-quota-db": "tsx scripts/check-mascot-quota-db.ts",
     "db:up": "prisma dev -d --name personal-blog",
     "db:down": "prisma dev stop personal-blog",
     "db:status": "prisma dev ls",

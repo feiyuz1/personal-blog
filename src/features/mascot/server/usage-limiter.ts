@@ -1,14 +1,30 @@
 import type { MascotLimits } from "../core/limits";
-import type { MascotTokenUsage } from "../core/types";
 
 type Counter = { amount: number; resetAt: number };
-type ActiveLease = { expiresAt: number };
+type ActiveChat = {
+  leaseId: string;
+  visitorId: string;
+  ipIdentity: string;
+  expiresAt: number;
+};
 
-export type LimitDecision =
+export type MascotChatLease = {
+  id: string;
+};
+
+export type MascotChatLimitDecision =
+  | { allowed: true; lease: MascotChatLease }
+  | {
+      allowed: false;
+      reason: "minute" | "concurrent";
+      retryAfterSeconds: number;
+    };
+
+export type MascotTtsLimitDecision =
   | { allowed: true }
   | {
       allowed: false;
-      reason: "minute" | "daily" | "concurrent" | "tts-daily";
+      reason: "minute";
       retryAfterSeconds: number;
     };
 
@@ -16,51 +32,68 @@ const MINUTE_MS = 60_000;
 const CHAT_LEASE_MS = 90_000;
 const MAX_TRACKED_KEYS = 5_000;
 
-function nextUtcDay(now: number) {
-  const date = new Date(now);
-  return Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate() + 1,
-  );
-}
-
 function retryAfter(resetAt: number, now: number) {
   return Math.max(1, Math.ceil((resetAt - now) / 1_000));
 }
 
+/**
+ * 进程内短窗口限流：分钟计数、并发租约与全局并发。
+ *
+ * 每日额度、TTS 字符额度和成本预算在 PostgreSQL 中持久化，
+ * 见 usage-store.ts。这里的数据在进程重启后丢失是有意的：
+ * 分钟窗口和进行中的租约本来就不需要跨重启保留。
+ */
 class MascotUsageLimiter {
   private readonly minuteCounters = new Map<string, Counter>();
-  private readonly dailyChatCounters = new Map<string, Counter>();
-  private readonly dailyTtsCounters = new Map<string, Counter>();
-  private readonly dailyTokenUsage = new Map<string, MascotTokenUsage>();
-  private readonly activeChats = new Map<string, ActiveLease>();
+  private readonly activeChats = new Map<string, ActiveChat>();
+  private leaseCounter = 0;
 
   beginChat(
     visitorId: string,
-    ip: string,
+    ipIdentity: string,
     limits: MascotLimits,
     now = Date.now(),
-  ): LimitDecision {
+  ): MascotChatLimitDecision {
     this.prune(now);
-    const active = this.activeChats.get(visitorId);
-    if (active && active.expiresAt > now) {
+
+    if (
+      this.countActiveByVisitor(visitorId) >= limits.maxConcurrentPerVisitor
+    ) {
       return {
         allowed: false,
         reason: "concurrent",
-        retryAfterSeconds: retryAfter(active.expiresAt, now),
+        retryAfterSeconds: this.nextCapacityRelease(now, { visitorId }),
       };
     }
 
-    const minuteKeys = [`chat:visitor:${visitorId}`, `chat:ip:${ip}`];
-    for (const key of minuteKeys) {
+    if (this.countActiveByIp(ipIdentity) >= limits.maxConcurrentPerIp) {
+      return {
+        allowed: false,
+        reason: "concurrent",
+        retryAfterSeconds: this.nextCapacityRelease(now, { ipIdentity }),
+      };
+    }
+
+    if (this.activeChats.size >= limits.globalMaxConcurrent) {
+      return {
+        allowed: false,
+        reason: "concurrent",
+        retryAfterSeconds: this.nextCapacityRelease(now),
+      };
+    }
+
+    const minuteKeys = [
+      { key: `chat:visitor:${visitorId}`, limit: limits.requestsPerMinute },
+      { key: `chat:ip:${ipIdentity}`, limit: limits.ipRequestsPerMinute },
+    ];
+    for (const entry of minuteKeys) {
       const counter = this.currentCounter(
         this.minuteCounters,
-        key,
+        entry.key,
         now + MINUTE_MS,
         now,
       );
-      if (counter.amount >= limits.requestsPerMinute) {
+      if (counter.amount >= entry.limit) {
         return {
           allowed: false,
           reason: "minute",
@@ -69,50 +102,44 @@ class MascotUsageLimiter {
       }
     }
 
-    const dailyKey = `chat:${visitorId}`;
-    const daily = this.currentCounter(
-      this.dailyChatCounters,
-      dailyKey,
-      nextUtcDay(now),
-      now,
-    );
-    if (daily.amount >= limits.dailyRequestLimit) {
-      return {
-        allowed: false,
-        reason: "daily",
-        retryAfterSeconds: retryAfter(daily.resetAt, now),
-      };
+    for (const entry of minuteKeys) {
+      this.increment(this.minuteCounters, entry.key, now + MINUTE_MS, 1, now);
     }
 
-    for (const key of minuteKeys) {
-      this.increment(this.minuteCounters, key, now + MINUTE_MS, 1, now);
-    }
-    this.increment(this.dailyChatCounters, dailyKey, nextUtcDay(now), 1, now);
-    this.activeChats.set(visitorId, { expiresAt: now + CHAT_LEASE_MS });
-    return { allowed: true };
+    this.leaseCounter += 1;
+    const leaseId = `${visitorId}:${this.leaseCounter}`;
+    this.activeChats.set(leaseId, {
+      leaseId,
+      visitorId,
+      ipIdentity,
+      expiresAt: now + CHAT_LEASE_MS,
+    });
+    return { allowed: true, lease: { id: leaseId } };
   }
 
-  releaseChat(visitorId: string) {
-    this.activeChats.delete(visitorId);
+  releaseChat(leaseId: string) {
+    this.activeChats.delete(leaseId);
   }
 
   consumeTts(
     visitorId: string,
-    ip: string,
-    characters: number,
+    ipIdentity: string,
     limits: MascotLimits,
     now = Date.now(),
-  ): LimitDecision {
+  ): MascotTtsLimitDecision {
     this.prune(now);
-    const minuteKeys = [`tts:visitor:${visitorId}`, `tts:ip:${ip}`];
-    for (const key of minuteKeys) {
+    const minuteKeys = [
+      { key: `tts:visitor:${visitorId}`, limit: limits.ttsRequestsPerMinute },
+      { key: `tts:ip:${ipIdentity}`, limit: limits.ttsRequestsPerMinute },
+    ];
+    for (const entry of minuteKeys) {
       const counter = this.currentCounter(
         this.minuteCounters,
-        key,
+        entry.key,
         now + MINUTE_MS,
         now,
       );
-      if (counter.amount >= limits.ttsRequestsPerMinute) {
+      if (counter.amount >= entry.limit) {
         return {
           allowed: false,
           reason: "minute",
@@ -121,50 +148,45 @@ class MascotUsageLimiter {
       }
     }
 
-    const dailyKey = `tts:${visitorId}`;
-    const daily = this.currentCounter(
-      this.dailyTtsCounters,
-      dailyKey,
-      nextUtcDay(now),
-      now,
-    );
-    if (daily.amount + characters > limits.ttsDailyCharLimit) {
-      return {
-        allowed: false,
-        reason: "tts-daily",
-        retryAfterSeconds: retryAfter(daily.resetAt, now),
-      };
+    for (const entry of minuteKeys) {
+      this.increment(this.minuteCounters, entry.key, now + MINUTE_MS, 1, now);
     }
-
-    for (const key of minuteKeys) {
-      this.increment(this.minuteCounters, key, now + MINUTE_MS, 1, now);
-    }
-    this.increment(
-      this.dailyTtsCounters,
-      dailyKey,
-      nextUtcDay(now),
-      characters,
-      now,
-    );
     return { allowed: true };
   }
 
-  recordTokenUsage(visitorId: string, usage: MascotTokenUsage) {
-    if (
-      usage.inputTokens === undefined &&
-      usage.outputTokens === undefined &&
-      usage.totalTokens === undefined
-    ) {
-      return;
+  private countActiveByVisitor(visitorId: string) {
+    let count = 0;
+    for (const active of this.activeChats.values()) {
+      if (active.visitorId === visitorId) count += 1;
     }
+    return count;
+  }
 
-    const key = `${new Date().toISOString().slice(0, 10)}:${visitorId}`;
-    const current = this.dailyTokenUsage.get(key) ?? {};
-    this.dailyTokenUsage.set(key, {
-      inputTokens: addKnown(current.inputTokens, usage.inputTokens),
-      outputTokens: addKnown(current.outputTokens, usage.outputTokens),
-      totalTokens: addKnown(current.totalTokens, usage.totalTokens),
-    });
+  private countActiveByIp(ipIdentity: string) {
+    let count = 0;
+    for (const active of this.activeChats.values()) {
+      if (active.ipIdentity === ipIdentity) count += 1;
+    }
+    return count;
+  }
+
+  private nextCapacityRelease(
+    now: number,
+    filter?: { visitorId?: string; ipIdentity?: string },
+  ) {
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const active of this.activeChats.values()) {
+      if (filter?.visitorId && active.visitorId !== filter.visitorId) continue;
+      if (filter?.ipIdentity && active.ipIdentity !== filter.ipIdentity) {
+        continue;
+      }
+      if (active.expiresAt > now)
+        earliest = Math.min(earliest, active.expiresAt);
+    }
+    return retryAfter(
+      Number.isFinite(earliest) ? earliest : now + MINUTE_MS,
+      now,
+    );
   }
 
   private currentCounter(
@@ -195,33 +217,15 @@ class MascotUsageLimiter {
   }
 
   private prune(now: number) {
-    for (const [key, lease] of this.activeChats) {
-      if (lease.expiresAt <= now) this.activeChats.delete(key);
+    for (const [leaseId, active] of this.activeChats) {
+      if (active.expiresAt <= now) this.activeChats.delete(leaseId);
     }
 
-    for (const map of [
-      this.minuteCounters,
-      this.dailyChatCounters,
-      this.dailyTtsCounters,
-    ]) {
-      if (map.size < MAX_TRACKED_KEYS) continue;
-      for (const [key, counter] of map) {
-        if (counter.resetAt <= now) map.delete(key);
-      }
-    }
-
-    if (this.dailyTokenUsage.size >= MAX_TRACKED_KEYS) {
-      const today = new Date(now).toISOString().slice(0, 10);
-      for (const key of this.dailyTokenUsage.keys()) {
-        if (!key.startsWith(today)) this.dailyTokenUsage.delete(key);
-      }
+    if (this.minuteCounters.size < MAX_TRACKED_KEYS) return;
+    for (const [key, counter] of this.minuteCounters) {
+      if (counter.resetAt <= now) this.minuteCounters.delete(key);
     }
   }
-}
-
-function addKnown(left?: number, right?: number) {
-  if (left === undefined && right === undefined) return undefined;
-  return (left ?? 0) + (right ?? 0);
 }
 
 const mascotGlobal = globalThis as typeof globalThis & {

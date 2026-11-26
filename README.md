@@ -121,10 +121,17 @@ docker compose -f compose.prod.yml --env-file .env.prod up -d --build
 部署前需在数据库中执行迁移（在有 Prisma CLI 的环境运行）：
 
 ```bash
-DATABASE_URL=postgresql://user:pass@host:5432/db npx prisma migrate deploy
+DATABASE_URL=postgresql://user:pass@host:5432/db \
+SHADOW_DATABASE_URL=postgresql://user:pass@host:5432/template1?sslmode=disable \
+npx prisma migrate deploy
 ```
 
+> `prisma.config.ts` 会校验 `SHADOW_DATABASE_URL`，即使 `migrate deploy` 本身不使用影子库。
+
 详见 `Dockerfile`、`compose.prod.yml`、`nginx/blog.conf`。CI 配置见 `.github/workflows/ci.yml`。
+
+启用看板娘的每日额度、TTS 字符额度和 AI 成本预算前，请执行新增的数据库迁移。
+配置项、测试命令与验收步骤见 [`MASCOT_QUOTA.md`](MASCOT_QUOTA.md)。
 
 构建完成后会自动准备 standalone 资源，并移除发布目录中的所有 `.env*` 文件；通过 `npm start` 启动前也会再次清理。项目根目录的 `.env` 保留，供本地 `npm start` 读取。Docker 构建上下文同样排除 `.env*`，生产凭据通过 Compose 或服务管理器在运行时注入，不要把环境文件放入发布包。部署时必须单独设置随机的 `SESSION_SECRET`，它与管理员登录密码分别管理。
 
