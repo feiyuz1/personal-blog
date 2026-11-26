@@ -11,6 +11,7 @@ import {
 import {
   MASCOT_INTERACTION_VOICE_PROFILE,
   MASCOT_INTERACTION_VOICES,
+  mascotInteractionVoiceUrl,
 } from "../src/features/mascot/core/interaction-voices";
 import { getMascotTTSConfig } from "../src/features/mascot/core/config";
 import { createMascotTTSProvider } from "../src/features/mascot/tts";
@@ -19,6 +20,8 @@ import { postProcessInteractionVoice } from "./mascot-audio-postprocess";
 const MAX_AUDIO_BYTES = 5_000_000;
 // 96kbps MP3 超过 180KB 已接近 15 秒，远超当前短互动台词的合理时长。
 const MAX_CACHED_AUDIO_BYTES = 180_000;
+// 审核 WAV 为 24 kHz、16 位单声道，约 10 秒的无损音频对应 480 KB。
+const MAX_APPROVED_WAV_BYTES = 480_000;
 const GENERATED_MODULE = path.join(
   process.cwd(),
   "src/features/mascot/core/interaction-voice-assets.generated.ts",
@@ -57,10 +60,10 @@ function sha256(data: Uint8Array) {
   return createHash("sha256").update(data).digest("hex");
 }
 
-async function readValidAudio(file: string) {
+async function readValidAudio(file: string, maxBytes = MAX_CACHED_AUDIO_BYTES) {
   try {
     const info = await stat(file);
-    if (info.size <= 0 || info.size > MAX_CACHED_AUDIO_BYTES) return undefined;
+    if (info.size <= 0 || info.size > maxBytes) return undefined;
     return await readFile(file);
   } catch {
     return undefined;
@@ -81,6 +84,19 @@ async function checkAssets() {
   >;
   const directory = audioDirectory(version);
   for (const voice of MASCOT_INTERACTION_VOICES) {
+    if ("approvedWavSha256" in voice) {
+      const url = mascotInteractionVoiceUrl(voice.id);
+      const wav = await readValidAudio(
+        path.join(process.cwd(), "public", url.slice(1)),
+        MAX_APPROVED_WAV_BYTES,
+      );
+      if (!wav || sha256(wav) !== voice.approvedWavSha256) {
+        throw new Error(
+          `审核通过的 WAV 缺失或损坏：${voice.id}。请恢复审核文件。`,
+        );
+      }
+    }
+
     const file = path.join(directory, `${voice.id}.mp3`);
     const data = await readValidAudio(file);
     if (!data || sha256(data) !== expectedHashes[voice.id]) {

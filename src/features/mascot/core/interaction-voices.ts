@@ -38,6 +38,8 @@ export const MASCOT_INTERACTION_VOICES = [
     id: "shy-4",
     expression: "shy",
     text: "你这样看着我，我都不知道该把视线放哪里了。",
+    approvedWavSha256:
+      "4df8a6b426ab509b099cea0782debffb1ca478b4ec047112d7e0ed355cae4d95",
   },
   {
     id: "happy-1",
@@ -48,6 +50,8 @@ export const MASCOT_INTERACTION_VOICES = [
     id: "happy-2",
     expression: "happy",
     text: "今天也要带着好心情继续阅读哦。",
+    approvedWavSha256:
+      "4257cae76fd5a31073352d4a17fdbd25dce2af60f01fd2a68ad94e3782815b89",
   },
   {
     id: "happy-3",
@@ -68,6 +72,8 @@ export const MASCOT_INTERACTION_VOICES = [
     id: "surprised-2",
     expression: "surprised",
     text: "欸？这里居然还有这种知识！",
+    approvedWavSha256:
+      "008d992761b36d087ea183c967760dc6c60db75f41cae25c47f29b89011f5b6e",
   },
   {
     id: "surprised-3",
@@ -113,11 +119,15 @@ export const MASCOT_INTERACTION_VOICES = [
     id: "playful-3",
     expression: "playful",
     text: "嘿嘿，今天也来一点小恶作剧吧。",
+    approvedWavSha256:
+      "af22017b5ad6c905c0229a7abfa27b6b1b82bd56b6c67c6c3d40a89cf08ab1e9",
   },
   {
     id: "playful-4",
     expression: "playful",
     text: "耳朵动了？一定是你看错啦。",
+    approvedWavSha256:
+      "f2f05cdb75cdb58951d8bc2a844be575b2c0a9057f497997fe683e737aa07a8f",
   },
 ] as const;
 
@@ -161,5 +171,11 @@ export function getMascotInteractionVoicesForExpression(
 }
 
 export function mascotInteractionVoiceUrl(id: MascotInteractionVoiceId) {
+  const voice = getMascotInteractionVoice(id);
+  if ("approvedWavSha256" in voice) {
+    // 审核通过的 WAV 保留原始字节，更换录音时用内容指纹刷新缓存地址。
+    const version = voice.approvedWavSha256.slice(0, 16);
+    return `/mascot/interaction-voice/approved/${id}-${version}.wav`;
+  }
   return `/mascot/interaction-voice/${MASCOT_INTERACTION_VOICE_VERSION}/${id}.mp3`;
 }
