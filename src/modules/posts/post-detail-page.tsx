@@ -81,10 +81,14 @@ export function PostDetailPage({
         }
       />
 
-      {/* 文章正文 */}
-      <Panel title="" description="">
-        <MarkdownContent content={post.content} />
-      </Panel>
+      <section
+        aria-label="文章正文"
+        className="min-w-0 rounded-[1.5rem] border border-black/5 bg-white/90 px-5 py-8 shadow-[0_18px_44px_rgba(34,58,45,0.06)] sm:px-8 md:py-12"
+      >
+        <div className="mx-auto max-w-[48rem]">
+          <MarkdownContent content={post.content} />
+        </div>
+      </section>
 
       {/* 侧边栏：目录 + 上下篇 */}
       <div className="grid gap-8 lg:grid-cols-[1fr_280px]">
