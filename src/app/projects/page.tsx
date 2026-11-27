@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "项目展示",
   description:
-    "Feiyuz 的 C++、图形学与 Unreal Engine 项目作品集。每个项目包含媒体展示、技术栈、职责描述和阶段总结。",
+    "Feiyuz 的 C++、图形学与 Unreal Engine 项目作品集，展示项目媒体、技术栈、职责与项目亮点。",
 };
 
 export default async function ProjectsRoute() {

@@ -3,7 +3,6 @@
 /* 封面可能来自媒体库或管理员填写的受校验外部地址。 */
 /* eslint-disable @next/next/no-img-element */
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { AdminShell } from "@/components/admin/admin-shell";
@@ -31,7 +30,7 @@ interface ProjectListResponse {
   total: number;
 }
 
-type ProjectForm = Omit<AdminProjectRecord, "id">;
+type ProjectForm = Omit<AdminProjectRecord, "id" | "milestones">;
 
 const emptyForm: ProjectForm = {
   name: "",
@@ -42,7 +41,6 @@ const emptyForm: ProjectForm = {
   status: "PLANNING",
   role: "",
   highlights: [],
-  milestones: [],
   articleSlug: "",
   githubUrl: "",
   projectUrl: "",
@@ -142,9 +140,21 @@ export function AdminProjectsPage({
   }
 
   function startEdit(project: AdminProjectRecord) {
-    const { id, ...nextForm } = project;
-    setEditingId(id);
-    setForm({ ...nextForm });
+    setEditingId(project.id);
+    setForm({
+      name: project.name,
+      slug: project.slug,
+      summary: project.summary,
+      coverUrl: project.coverUrl,
+      techStack: project.techStack,
+      status: project.status,
+      role: project.role,
+      highlights: project.highlights,
+      articleSlug: project.articleSlug,
+      githubUrl: project.githubUrl,
+      projectUrl: project.projectUrl,
+      sortOrder: project.sortOrder,
+    });
     setMessage(null);
   }
 
@@ -443,32 +453,18 @@ export function AdminProjectsPage({
               />
             </label>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="block space-y-2">
-                <span className="text-sm font-medium text-slate-700">
-                  项目亮点（每行一条）
-                </span>
-                <textarea
-                  className={`${inputClass} min-h-32 resize-y`}
-                  value={form.highlights.join("\n")}
-                  onChange={(event) =>
-                    updateField("highlights", toLines(event.target.value))
-                  }
-                />
-              </label>
-              <label className="block space-y-2">
-                <span className="text-sm font-medium text-slate-700">
-                  里程碑（每行一条）
-                </span>
-                <textarea
-                  className={`${inputClass} min-h-32 resize-y`}
-                  value={form.milestones.join("\n")}
-                  onChange={(event) =>
-                    updateField("milestones", toLines(event.target.value))
-                  }
-                />
-              </label>
-            </div>
+            <label className="block space-y-2">
+              <span className="text-sm font-medium text-slate-700">
+                项目亮点（每行一条）
+              </span>
+              <textarea
+                className={`${inputClass} min-h-32 resize-y`}
+                value={form.highlights.join("\n")}
+                onChange={(event) =>
+                  updateField("highlights", toLines(event.target.value))
+                }
+              />
+            </label>
 
             <div className="grid gap-4 md:grid-cols-3">
               <label className="space-y-2">
@@ -580,31 +576,22 @@ export function AdminProjectsPage({
                   <p className="line-clamp-2 min-h-10 text-sm leading-5 text-slate-600">
                     {project.summary || "暂未填写简要介绍。"}
                   </p>
-                  <div className="flex items-center justify-between gap-3">
-                    <Link
-                      href={`/projects/${project.slug}`}
-                      target="_blank"
-                      className="text-sm font-medium text-emerald-700 hover:underline"
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(project)}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
                     >
-                      预览前台
-                    </Link>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => startEdit(project)}
-                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingId === project.id}
-                        onClick={() => removeProject(project.id)}
-                        className="rounded-lg border border-red-100 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 disabled:opacity-50"
-                      >
-                        {deletingId === project.id ? "删除中..." : "删除"}
-                      </button>
-                    </div>
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === project.id}
+                      onClick={() => removeProject(project.id)}
+                      className="rounded-lg border border-red-100 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 disabled:opacity-50"
+                    >
+                      {deletingId === project.id ? "删除中..." : "删除"}
+                    </button>
                   </div>
                 </div>
               </article>

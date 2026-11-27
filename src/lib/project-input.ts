@@ -64,7 +64,8 @@ export function parseProjectInput(
   const projectUrl = stringValue(values, "projectUrl", 500);
   const techStack = stringList(values.techStack);
   const highlights = stringList(values.highlights);
-  const milestones = stringList(values.milestones);
+  const milestones =
+    values.milestones === undefined ? undefined : stringList(values.milestones);
   const status = values.status;
   const sortOrder = Number(values.sortOrder ?? 0);
 
@@ -81,7 +82,7 @@ export function parseProjectInput(
   ) {
     return { error: "部分文本超出允许长度或格式不正确" };
   }
-  if (!techStack || !highlights || !milestones) {
+  if (!techStack || !highlights || milestones === null) {
     return { error: "技术栈、项目亮点和里程碑须为非空文本列表" };
   }
   if (

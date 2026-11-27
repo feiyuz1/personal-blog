@@ -490,29 +490,6 @@ export async function listProjects(): Promise<ProjectDetail[]> {
   );
 }
 
-export async function getProjectBySlug(
-  slug: string,
-): Promise<ProjectDetail | null> {
-  const project = await prisma.project.findUnique({ where: { slug } });
-  if (!project) return null;
-
-  return toProjectDetail({
-    id: project.id,
-    name: project.name,
-    slug: project.slug,
-    summary: project.summary,
-    techStack: project.techStack,
-    coverUrl: project.coverUrl,
-    status: project.status,
-    role: project.role,
-    highlights: project.highlights,
-    milestones: project.milestones,
-    articleSlug: project.articleSlug,
-    githubUrl: project.githubUrl,
-    projectUrl: project.projectUrl,
-  });
-}
-
 export async function getAboutSections(): Promise<AboutSection[]> {
   return (await loadContentBlock(CONTENT_BLOCK_KEYS.aboutSections)) ?? [];
 }

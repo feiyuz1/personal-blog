@@ -13,7 +13,6 @@ import type {
 function pageType(pathname: string): MascotPageType {
   if (pathname === "/") return "home";
   if (pathname.startsWith("/posts/")) return "article";
-  if (pathname.startsWith("/projects/")) return "project";
   return "other";
 }
 
@@ -57,10 +56,9 @@ export function BlogMascotHost({
         pathname,
         title,
         type: pageType(pathname),
-        articleId:
-          pathname.startsWith("/posts/") || pathname.startsWith("/projects/")
-            ? pathIdentifier(pathname)
-            : undefined,
+        articleId: pathname.startsWith("/posts/")
+          ? pathIdentifier(pathname)
+          : undefined,
       },
     }),
     [hostContext, pathname, title],

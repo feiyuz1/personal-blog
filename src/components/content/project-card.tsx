@@ -3,7 +3,6 @@
 /* 封面允许管理员填写受校验的外部地址，不能使用 next/image 的固定远程域名白名单。 */
 /* eslint-disable @next/next/no-img-element */
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Pill } from "@/components/ui/pill";
@@ -70,19 +69,14 @@ export function ProjectCard({
           )}
           <span className="absolute inset-0 bg-slate-950/0 transition group-hover:bg-slate-950/25" />
           <span className="absolute right-4 bottom-4 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-900 opacity-0 shadow-sm transition group-hover:opacity-100 group-focus-visible:opacity-100">
-            {hasVideo ? "播放并查看详情" : "放大查看详情"}
+            {hasVideo ? "播放视频" : "放大预览"}
           </span>
         </button>
 
         <div className="flex flex-1 flex-col p-5">
           <div className="flex items-start justify-between gap-4">
             <h3 className="text-xl font-semibold text-slate-900">
-              <Link
-                href={`/projects/${project.slug}`}
-                className="transition hover:text-emerald-800"
-              >
-                {project.name}
-              </Link>
+              {project.name}
             </h3>
             <Pill label={project.status} />
           </div>
@@ -190,13 +184,6 @@ export function ProjectCard({
                     <Pill key={item} label={item} />
                   ))}
                 </div>
-                <Link
-                  href={`/projects/${project.slug}`}
-                  onClick={() => setExpanded(false)}
-                  className="inline-flex rounded-full bg-emerald-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-800"
-                >
-                  查看完整详情
-                </Link>
               </div>
             </div>
           </section>
