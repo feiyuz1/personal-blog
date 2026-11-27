@@ -1,0 +1,5 @@
+.editor :global(#post-media-toolbar > .w-md-editor-toolbar-child) {
+  inset-inline-start: 0.5rem;
+  inline-size: min(19rem, calc(100% - 1rem));
+  z-index: 5;
+}

@@ -20,6 +20,13 @@ import { AdminShell } from "@/components/admin/admin-shell";
 import { MarkdownContent } from "@/components/content/markdown-content";
 import type { ApiResponse } from "@/types/api";
 
+import {
+  type MediaRow,
+  PostMediaMenuContext,
+  postMediaCommand,
+} from "./admin-post-media-menu";
+import mediaMenuStyles from "./admin-post-media-menu.module.css";
+
 const MarkdownEditor = dynamic<MDEditorProps & RefAttributes<RefMDEditor>>(
   () => import("@uiw/react-md-editor"),
   {
@@ -35,17 +42,20 @@ const MarkdownEditor = dynamic<MDEditorProps & RefAttributes<RefMDEditor>>(
   },
 );
 
-const editorCommands = getCommands();
+const editorCommands = getCommands().flatMap((command) =>
+  command.name === "image" ? [command, postMediaCommand] : [command],
+);
 const previewLabels: Record<string, string> = {
   edit: "仅编辑",
   live: "分屏预览",
-  preview: "仅预览",
+  preview: "文章预览",
 };
 const editorExtraCommands = getExtraCommands().map((command) => {
   const label = previewLabels[command.name ?? ""];
   return label
     ? {
         ...command,
+        icon: <span className="text-xs">{label}</span>,
         buttonProps: {
           ...command.buttonProps,
           title: label,
@@ -97,17 +107,6 @@ interface AdminCategoryRow {
   };
 }
 
-interface MediaRow {
-  id: string;
-  values: {
-    fileName: string;
-    type: string;
-    size: string;
-    url: string;
-    createdAt: string;
-  };
-}
-
 interface MediaListResponse {
   rows: MediaRow[];
   total: number;
@@ -151,7 +150,6 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
     text: string;
   } | null>(null);
   const [mediaRows, setMediaRows] = useState<MediaRow[]>([]);
-  const [imageSize, setImageSize] = useState("100%");
   const markdownEditorRef = useRef<RefMDEditor>(null);
   const lastTextareaRef = useRef<HTMLTextAreaElement>(null);
   const contentSelectionRef = useRef({ start: 0, end: 0 });
@@ -293,11 +291,11 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
     };
   }
 
-  function insertMedia(url: string, fileName: string) {
+  function insertMedia(url: string, fileName: string, imageWidth: string) {
     const editor = markdownEditorRef.current;
     if (editor?.textarea?.isConnected) rememberSelection(editor.textarea);
 
-    const sizeTitle = imageSize === "100%" ? "" : ` "width=${imageSize}"`;
+    const sizeTitle = imageWidth === "100%" ? "" : ` "width=${imageWidth}"`;
     const altText = fileName.replace(/[\\[\]]/g, "\\$&");
     const markdown = `![${altText}](${url}${sizeTitle})`;
     const { start, end } = contentSelectionRef.current;
@@ -543,84 +541,34 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
             <label htmlFor="post-content">正文内容</label>{" "}
             <span className="font-normal text-slate-400">(Markdown)</span>
           </div>
-          {mediaRows.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2">
-              <select
-                aria-label="从媒体库选择图片"
-                defaultValue=""
-                onChange={(event) => {
-                  const selected = mediaRows.find(
-                    (row) => row.id === event.target.value,
-                  );
-                  if (selected)
-                    insertMedia(selected.values.url, selected.values.fileName);
-                  event.target.value = "";
-                }}
-                className="min-w-56 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none"
-              >
-                <option value="">从媒体库选择图片并插入...</option>
-                {mediaRows.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.values.fileName}
-                  </option>
-                ))}
-              </select>
-              <label className="flex items-center gap-2 text-xs text-slate-600">
-                图片宽度
-                <select
-                  value={imageSize}
-                  onChange={(event) => setImageSize(event.target.value)}
-                  className="rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none"
-                >
-                  <option value="100%">自适应（100%）</option>
-                  <option value="75%">75%</option>
-                  <option value="50%">50%</option>
-                  <option value="25%">25%</option>
-                  <option value="640px">640px</option>
-                </select>
-              </label>
-              <Link
-                href="/admin/media"
-                className="text-xs font-medium text-emerald-700 hover:underline"
-              >
-                查看和管理图片
-              </Link>
-            </div>
-          ) : (
-            <p className="text-xs text-slate-400">
-              媒体库暂无图片，先去{" "}
-              <Link
-                href="/admin/media"
-                className="text-emerald-700 hover:underline"
-              >
-                上传图片
-              </Link>
-              。
-            </p>
-          )}
-          <MarkdownEditor
-            ref={attachMarkdownEditor}
-            id="post-content"
-            data-color-mode="light"
-            placeholder={"# 标题\n\n## 第一段\n\n写点东西…"}
-            height={400}
-            minHeight={240}
-            preview="edit"
-            overflow={false}
-            defaultTabEnable
-            commands={editorCommands}
-            extraCommands={editorExtraCommands}
-            components={editorComponents}
-            value={form.content}
-            textareaProps={{
-              onBlur: (event) => rememberSelection(event.currentTarget),
-              onSelect: (event) => rememberSelection(event.currentTarget),
-            }}
-            onChange={(content, event) => {
-              if (event) rememberSelection(event.target);
-              updateField("content", content);
-            }}
-          />
+          <PostMediaMenuContext.Provider
+            value={{ rows: mediaRows, onInsert: insertMedia }}
+          >
+            <MarkdownEditor
+              ref={attachMarkdownEditor}
+              id="post-content"
+              className={mediaMenuStyles.editor}
+              data-color-mode="light"
+              placeholder={"# 标题\n\n## 第一段\n\n写点东西…"}
+              height={400}
+              minHeight={240}
+              preview="edit"
+              overflow={false}
+              defaultTabEnable
+              commands={editorCommands}
+              extraCommands={editorExtraCommands}
+              components={editorComponents}
+              value={form.content}
+              textareaProps={{
+                onBlur: (event) => rememberSelection(event.currentTarget),
+                onSelect: (event) => rememberSelection(event.currentTarget),
+              }}
+              onChange={(content, event) => {
+                if (event) rememberSelection(event.target);
+                updateField("content", content);
+              }}
+            />
+          </PostMediaMenuContext.Provider>
         </section>
       </form>
     </AdminShell>

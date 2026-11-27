@@ -4,11 +4,13 @@
   --muted: #52636b;
   --border: #dfe8e5;
   --accent: #17644f;
+  --paragraph-gap: 0.9em;
+  --block-gap: 1.2em;
   min-width: 0;
   color: var(--body);
   font-family: var(--font-sans);
   font-size: clamp(1rem, 0.96rem + 0.25vw, 1.125rem);
-  line-height: 1.85;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
@@ -21,11 +23,11 @@
 }
 
 .markdown :where(p, ul, ol) {
-  margin-block: 1.1em;
+  margin-block: var(--paragraph-gap);
 }
 
 .markdown :where(h1, h2, h3, h4, h5, h6) {
-  margin-block: 1.65em 0.55em;
+  margin-block: 1.45em 0.45em;
   color: var(--heading);
   font-weight: 700;
   letter-spacing: -0.018em;
@@ -89,11 +91,11 @@
 }
 
 .markdown li + li {
-  margin-block-start: 0.3em;
+  margin-block-start: 0.2em;
 }
 
 .markdown li :where(ul, ol, p) {
-  margin-block: 0.35em;
+  margin-block: 0.25em;
 }
 
 .markdown li::marker {
@@ -110,8 +112,8 @@
 }
 
 .markdown blockquote {
-  margin-block: 1.35em;
-  padding: 0.85em 1.1em;
+  margin-block: var(--block-gap);
+  padding: 0.7em 1.1em;
   border-inline-start: 3px solid #6b9f8d;
   border-radius: 0 0.65rem 0.65rem 0;
   background: #f0f6f2;
@@ -127,7 +129,7 @@
 }
 
 .markdown hr {
-  margin-block: 2em;
+  margin-block: 1.6em;
   border: 0;
   border-block-start: 1px solid var(--border);
 }
@@ -143,7 +145,7 @@
 }
 
 .markdown pre {
-  margin-block: 1.4em;
+  margin-block: var(--block-gap);
   padding: 1rem 1.15rem;
   overflow-x: auto;
   border: 1px solid #203540;
@@ -152,7 +154,7 @@
   color: #e6eef3;
   font-family: var(--font-mono);
   font-size: 0.86em;
-  line-height: 1.68;
+  line-height: 1.6;
   overflow-wrap: normal;
   tab-size: 4;
   white-space: pre;
@@ -210,7 +212,7 @@
 }
 
 .markdown figure {
-  margin-block: 1.65em;
+  margin-block: 1.4em;
   text-align: center;
 }
 
@@ -227,7 +229,7 @@
 }
 
 .tableScroll {
-  margin-block: 1.4em;
+  margin-block: var(--block-gap);
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 0.75rem;
@@ -237,7 +239,7 @@
   inline-size: 100%;
   border-collapse: collapse;
   font-size: 0.9em;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .markdown :where(th, td) {
