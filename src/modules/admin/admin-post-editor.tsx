@@ -1,12 +1,70 @@
 "use client";
 
+import type { MDEditorProps, RefMDEditor } from "@uiw/react-md-editor";
+import {
+  getCommands,
+  getExtraCommands,
+} from "@uiw/react-md-editor/commands-cn";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type RefAttributes,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { AdminShell } from "@/components/admin/admin-shell";
 import { MarkdownContent } from "@/components/content/markdown-content";
 import type { ApiResponse } from "@/types/api";
+
+const MarkdownEditor = dynamic<MDEditorProps & RefAttributes<RefMDEditor>>(
+  () => import("@uiw/react-md-editor"),
+  {
+    ssr: false,
+    loading: () => (
+      <p
+        role="status"
+        className="grid min-h-[320px] place-items-center rounded-xl border border-slate-200 text-sm text-slate-500"
+      >
+        正在加载 Markdown 编辑器…
+      </p>
+    ),
+  },
+);
+
+const editorCommands = getCommands();
+const previewLabels: Record<string, string> = {
+  edit: "仅编辑",
+  live: "分屏预览",
+  preview: "仅预览",
+};
+const editorExtraCommands = getExtraCommands().map((command) => {
+  const label = previewLabels[command.name ?? ""];
+  return label
+    ? {
+        ...command,
+        buttonProps: {
+          ...command.buttonProps,
+          title: label,
+          "aria-label": label,
+        },
+      }
+    : command;
+});
+
+const editorComponents: MDEditorProps["components"] = {
+  preview: (content) =>
+    content.trim() ? (
+      <MarkdownContent content={content} />
+    ) : (
+      <p className="py-16 text-center text-sm text-slate-400">
+        开始输入 Markdown 后在这里预览效果。
+      </p>
+    ),
+};
 
 interface PostFormData {
   title: string;
@@ -94,9 +152,22 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
   } | null>(null);
   const [mediaRows, setMediaRows] = useState<MediaRow[]>([]);
   const [imageSize, setImageSize] = useState("100%");
-  const [showPreview, setShowPreview] = useState(false);
-  const contentInputRef = useRef<HTMLTextAreaElement>(null);
+  const markdownEditorRef = useRef<RefMDEditor>(null);
+  const lastTextareaRef = useRef<HTMLTextAreaElement>(null);
   const contentSelectionRef = useRef({ start: 0, end: 0 });
+
+  const attachMarkdownEditor = useCallback((editor: RefMDEditor | null) => {
+    markdownEditorRef.current = editor;
+    const textarea = editor?.textarea;
+    if (!textarea?.isConnected || textarea === lastTextareaRef.current) return;
+
+    // UIW remounts the textarea when leaving preview-only mode.
+    if (lastTextareaRef.current) {
+      const { start, end } = contentSelectionRef.current;
+      textarea.setSelectionRange(start, end);
+    }
+    lastTextareaRef.current = textarea;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -215,12 +286,24 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
     }));
   }
 
+  function rememberSelection(input: HTMLTextAreaElement) {
+    contentSelectionRef.current = {
+      start: input.selectionStart,
+      end: input.selectionEnd,
+    };
+  }
+
   function insertMedia(url: string, fileName: string) {
+    const editor = markdownEditorRef.current;
+    if (editor?.textarea?.isConnected) rememberSelection(editor.textarea);
+
     const sizeTitle = imageSize === "100%" ? "" : ` "width=${imageSize}"`;
-    const markdown = `![${fileName}](${url}${sizeTitle})`;
+    const altText = fileName.replace(/[\\[\]]/g, "\\$&");
+    const markdown = `![${altText}](${url}${sizeTitle})`;
     const { start, end } = contentSelectionRef.current;
-    const before = form.content.slice(0, start);
-    const after = form.content.slice(end);
+    const source = form.content.replace(/\r\n?/g, "\n");
+    const before = source.slice(0, start);
+    const after = source.slice(end);
     const prefix = before && !before.endsWith("\n") ? "\n\n" : "";
     const suffix = after && !after.startsWith("\n") ? "\n" : "";
     const content = `${before}${prefix}${markdown}${suffix}${after}`;
@@ -228,9 +311,14 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
 
     updateField("content", content);
     contentSelectionRef.current = { start: cursor, end: cursor };
+    if (editor?.preview === "preview") {
+      editor.dispatch?.({ preview: "edit" });
+    }
     requestAnimationFrame(() => {
-      contentInputRef.current?.focus();
-      contentInputRef.current?.setSelectionRange(cursor, cursor);
+      const input =
+        markdownEditorRef.current?.container?.querySelector("textarea");
+      input?.focus();
+      input?.setSelectionRange(cursor, cursor);
     });
     setMessage({ type: "success", text: "图片已插入当前光标位置" });
   }
@@ -288,7 +376,7 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
   return (
     <AdminShell
       title={editId ? "编辑文章" : "新建文章"}
-      description="填写文章标题、内容、分类和标签。当前编辑器使用 Prisma 数据源，后续可以继续补充 MDX 预览。"
+      description="填写文章标题、内容、分类和标签。可在编辑器中切换预览并检查正文排版。"
     >
       {isLoading ? (
         <div className="rounded-2xl border border-slate-100 bg-white/80 p-6 text-sm text-slate-500">
@@ -450,23 +538,15 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
           </label>
         </div>
 
-        <label className="space-y-2">
-          <span className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-slate-700">
-            <span>
-              正文内容{" "}
-              <span className="font-normal text-slate-400">(Markdown)</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowPreview((visible) => !visible)}
-              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-emerald-400 hover:text-emerald-700"
-            >
-              {showPreview ? "关闭预览" : "实时预览"}
-            </button>
-          </span>
+        <section className="min-w-0 space-y-2">
+          <div className="text-sm font-medium text-slate-700">
+            <label htmlFor="post-content">正文内容</label>{" "}
+            <span className="font-normal text-slate-400">(Markdown)</span>
+          </div>
           {mediaRows.length > 0 ? (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2">
               <select
+                aria-label="从媒体库选择图片"
                 defaultValue=""
                 onChange={(event) => {
                   const selected = mediaRows.find(
@@ -518,53 +598,30 @@ export function AdminPostEditorPage({ editId }: { editId?: string }) {
               。
             </p>
           )}
-          <div
-            className={showPreview ? "grid gap-4 lg:grid-cols-2" : undefined}
-          >
-            <textarea
-              ref={contentInputRef}
-              className="min-h-[320px] w-full resize-y rounded-xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm leading-relaxed placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
-              placeholder="# 标题\n\n## 第一段\n\n写点东西...\n"
-              value={form.content}
-              onChange={(e) => updateField("content", e.target.value)}
-              onSelect={(event) => {
-                contentSelectionRef.current = {
-                  start: event.currentTarget.selectionStart,
-                  end: event.currentTarget.selectionEnd,
-                };
-              }}
-              onKeyUp={(event) => {
-                contentSelectionRef.current = {
-                  start: event.currentTarget.selectionStart,
-                  end: event.currentTarget.selectionEnd,
-                };
-              }}
-              onClick={(event) => {
-                contentSelectionRef.current = {
-                  start: event.currentTarget.selectionStart,
-                  end: event.currentTarget.selectionEnd,
-                };
-              }}
-            />
-            {showPreview ? (
-              <div className="min-h-[320px] overflow-auto rounded-xl border border-emerald-100 bg-emerald-50/30 p-5">
-                <p className="mb-4 text-xs font-medium text-emerald-700">
-                  实时预览
-                </p>
-                {form.content.trim() ? (
-                  <MarkdownContent content={form.content} />
-                ) : (
-                  <p className="py-16 text-center text-sm text-slate-400">
-                    开始输入 Markdown 后在这里预览效果。
-                  </p>
-                )}
-              </div>
-            ) : null}
-          </div>
-          <p className="text-xs text-slate-400">
-            支持 Markdown 语法。代码块请用三个反引号包裹。
-          </p>
-        </label>
+          <MarkdownEditor
+            ref={attachMarkdownEditor}
+            id="post-content"
+            data-color-mode="light"
+            placeholder={"# 标题\n\n## 第一段\n\n写点东西…"}
+            height={400}
+            minHeight={240}
+            preview="edit"
+            overflow={false}
+            defaultTabEnable
+            commands={editorCommands}
+            extraCommands={editorExtraCommands}
+            components={editorComponents}
+            value={form.content}
+            textareaProps={{
+              onBlur: (event) => rememberSelection(event.currentTarget),
+              onSelect: (event) => rememberSelection(event.currentTarget),
+            }}
+            onChange={(content, event) => {
+              if (event) rememberSelection(event.target);
+              updateField("content", content);
+            }}
+          />
+        </section>
       </form>
     </AdminShell>
   );
