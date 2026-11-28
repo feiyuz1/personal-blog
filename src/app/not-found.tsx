@@ -9,7 +9,7 @@ export default async function NotFound() {
   const config = await getSiteConfig();
 
   return (
-    <SiteShell config={config}>
+    <SiteShell config={config} trackVisit={false}>
       <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-6 py-20 text-center">
         <p className="text-7xl font-bold text-slate-200">404</p>
         <h1 className="mt-4 text-2xl font-semibold tracking-tight text-slate-900">

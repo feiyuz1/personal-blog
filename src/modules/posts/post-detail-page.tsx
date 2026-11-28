@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { MarkdownContent } from "@/components/content/markdown-content";
+import { SiteVisit } from "@/components/site/site-visit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHero } from "@/components/ui/page-hero";
 import { Panel } from "@/components/ui/panel";
@@ -58,7 +59,14 @@ export function PostDetailPage({
               </svg>
               {post.publishedAt}
             </div>
-            <p className="mt-3 text-sm text-slate-300">{post.readingTime}</p>
+            <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-300">
+              <span>{post.readingTime}</span>
+              <SiteVisit
+                key={post.id}
+                postId={post.id}
+                initialCount={post.viewCount}
+              />
+            </p>
 
             <div className="mt-5 flex flex-wrap gap-2">
               {post.tags.map((tag) => (

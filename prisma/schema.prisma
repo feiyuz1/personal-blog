@@ -192,6 +192,16 @@ model ContentBlock {
   @@map("content_blocks")
 }
 
+model SiteVisitor {
+  id         String   @id @db.VarChar(64)
+  username   String?  @db.VarChar(50)
+  pageViews  BigInt   @default(0) @map("page_views")
+  lastSeenAt DateTime @default(now()) @updatedAt @map("last_seen_at")
+
+  @@index([lastSeenAt])
+  @@map("site_visitors")
+}
+
 enum MascotUsageScope {
   VISITOR
   IP

@@ -1,12 +1,20 @@
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Panel } from "@/components/ui/panel";
+import { AdminTrafficPanel } from "@/modules/admin/admin-traffic-panel";
+import type { SiteTraffic } from "@/services/visit-service";
 import type { AdminOverview } from "@/types/content";
 
-export function AdminOverviewPage({ overview }: { overview: AdminOverview }) {
+export function AdminOverviewPage({
+  overview,
+  traffic,
+}: {
+  overview: AdminOverview;
+  traffic: SiteTraffic | null;
+}) {
   return (
     <AdminShell
       title="后台概览"
-      description="这里先放关键指标、快捷入口、草稿和待审核评论，为后续真实数据接入预留稳定页面结构。"
+      description="查看内容、访问统计和待审核评论。"
     >
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {overview.metrics.map((metric) => (
@@ -20,6 +28,8 @@ export function AdminOverviewPage({ overview }: { overview: AdminOverview }) {
           </Panel>
         ))}
       </div>
+
+      <AdminTrafficPanel traffic={traffic} />
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Panel title="快捷操作">

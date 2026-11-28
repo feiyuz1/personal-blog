@@ -44,6 +44,7 @@ export interface PostSection {
 
 export interface PostDetail extends PostSummary {
   content: string;
+  viewCount: number;
   toc: string[];
   sections: PostSection[];
   previousPostSlug?: string;

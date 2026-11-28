@@ -24,7 +24,7 @@ export default async function PostDetailRoute({
   const comments = await listApprovedComments(BigInt(post.id));
 
   return (
-    <SiteShell config={config}>
+    <SiteShell config={config} trackVisit={false}>
       <PostDetailPage post={post} initialComments={comments} />
     </SiteShell>
   );
