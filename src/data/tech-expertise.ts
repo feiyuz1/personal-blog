@@ -97,10 +97,6 @@ export const techExpertise: ExpertiseDomain[] = [
             label: "场景组织与展示",
             skills: ["多源模型组织", "图层管理", "场景展示与可视化表达"],
           },
-          {
-            label: "交互式编辑",
-            skills: ["材质编辑", "对象显隐与运行时编辑工具"],
-          },
         ],
       },
     ],
