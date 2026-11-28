@@ -5,56 +5,24 @@ import type {
 } from "./provider";
 
 type OpenAICompatibleTTSConfig = {
-  provider: string;
   baseUrl: string;
   apiKey: string;
   model: string;
   voice: string;
-  stylePrompt: string;
   speed: number;
 };
 
 const COSYVOICE_PROMPT_SEPARATOR = "<|endofprompt|>";
 const TERMINAL_PUNCTUATION = /[。.！？!?；;…，,、：:][”’"'）)】》」』]*$/u;
-const DIANA_TAIL_INSTRUCTION = "尾字读清，自然收声。";
 
-/**
- * 动态对话 TTS 的文本归一化：补齐句末停顿，并仅为硅基流动 CosyVoice
- * 加入指令式风格提示。WAV 构建素材已自行携带提示，不能重复注入。
- */
-export function prepareTTSProviderInput(
-  text: string,
-  config: Pick<
-    OpenAICompatibleTTSConfig,
-    "provider" | "model" | "voice" | "stylePrompt"
-  >,
-  responseFormat: "mp3" | "wav",
-) {
-  const shouldInjectCosyVoicePrompt =
-    responseFormat === "mp3" &&
-    config.provider.toLowerCase().includes("silicon") &&
-    config.model.toLowerCase().includes("cosyvoice");
-  const safeText = shouldInjectCosyVoicePrompt
-    ? text.replaceAll(COSYVOICE_PROMPT_SEPARATOR, " ").trim()
-    : text.trim();
-  const punctuated = TERMINAL_PUNCTUATION.test(safeText)
-    ? safeText
-    : `${safeText}。`;
-
-  let prompt = config.stylePrompt.trim();
-  if (!shouldInjectCosyVoicePrompt || !prompt) {
-    return punctuated;
-  }
-  // 从动态请求注入尾字指令，固定 WAV 的生成配置和版本指纹无需变化。
-  if (
-    /(?:^|:)diana$/iu.test(config.voice.trim()) &&
-    !prompt.includes(DIANA_TAIL_INSTRUCTION)
-  ) {
-    prompt = prompt.replace(/句尾不要加速[。.]?$/u, "").trimEnd();
-    if (prompt && !TERMINAL_PUNCTUATION.test(prompt)) prompt += "。";
-    prompt += DIANA_TAIL_INSTRUCTION;
-  }
-  return `${prompt}${COSYVOICE_PROMPT_SEPARATOR}${punctuated}`;
+function prepareTTSProviderInput(text: string, responseFormat: "mp3" | "wav") {
+  // 动态 MP3 只朗读正文，移除保留分隔符。固定 WAV 素材由生成脚本提供合成文本。
+  const safeText = (
+    responseFormat === "mp3"
+      ? text.replaceAll(COSYVOICE_PROMPT_SEPARATOR, " ")
+      : text
+  ).trim();
+  return TERMINAL_PUNCTUATION.test(safeText) ? safeText : `${safeText}。`;
 }
 
 export class OpenAICompatibleTTSProvider implements MascotTTSProvider {
@@ -73,7 +41,7 @@ export class OpenAICompatibleTTSProvider implements MascotTTSProvider {
       },
       body: JSON.stringify({
         model: this.config.model,
-        input: prepareTTSProviderInput(text, this.config, responseFormat),
+        input: prepareTTSProviderInput(text, responseFormat),
         voice: this.config.voice,
         speed: this.config.speed,
         response_format: responseFormat,

@@ -59,38 +59,37 @@ async function main() {
       new OpenAICompatibleTTSProvider({ ...config, voice: "test:anna" }),
       "另一种音色。",
     );
+    await consumeAudio(cosyVoice, "第一句。<|endofprompt|>第二句。");
 
     assert.deepEqual(captured[0], {
       model: "FunAudioLLM/CosyVoice2-0.5B",
-      input:
-        "自然少女音，语速均匀，尾字读清，自然收声。<|endofprompt|>这句话没有句号。",
+      input: "这句话没有句号。",
       voice: "test:diana",
       speed: 0.95,
       response_format: "mp3",
       stream: false,
     });
-    assert.equal(
-      captured[1]?.input,
-      "自然少女音，语速均匀，尾字读清，自然收声。<|endofprompt|>这句话已经结束！”",
-    );
+    assert.equal(captured[1]?.input, "这句话已经结束！”");
     assert.equal(
       captured[2]?.input,
       "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>固定台词。",
-      "构建期 WAV 已携带风格提示，不能重复注入",
+      "构建期 WAV 保留生成脚本明确提供的内容",
     );
     assert.equal(captured[2]?.response_format, "wav");
     assert.equal(
       captured[3]?.input,
-      "自然少女音，语速均匀，尾字读清，自然收声。<|endofprompt|>这个分句仍有下文，",
+      "这个分句仍有下文，",
       "保留自然分句的逗号停顿",
     );
     assert.equal(
       captured[4]?.input,
-      "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>另一种音色。",
+      "另一种音色。",
+      "其他动态音色也只接收正文",
     );
+    assert.equal(captured[5]?.input, "第一句。 第二句。");
 
     console.log(
-      "动态 TTS 回归通过：句末标点完整，CosyVoice 风格提示只注入一次，音频正文可转发。",
+      "动态 TTS 回归通过：请求只含朗读正文，保留自然停顿，音频可转发。",
     );
   } finally {
     globalThis.fetch = originalFetch;

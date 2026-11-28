@@ -116,7 +116,7 @@ export function getMascotTTSConfig() {
     apiKey,
     model,
     voice,
-    // CosyVoice 的指令式音色提示；只在硅基流动动态 MP3 对话中注入。
+    // 固定互动语音生成时用于校验配置，动态对话只向 TTS 发送正文。
     stylePrompt:
       optionalValue("MASCOT_TTS_STYLE_PROMPT") ??
       "自然少女音，语速均匀，句尾不要加速。",
