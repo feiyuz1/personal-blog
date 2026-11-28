@@ -49,11 +49,7 @@ export function PostListPage({
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10 md:px-10 md:py-14">
-      <PageHero
-        eyebrow="Blog"
-        title="全部文章"
-        description="记录技术思考、项目复盘和学习笔记。按时间倒序排列，持续更新中。"
-      />
+      <PageHero eyebrow="Blog" title="全部文章" />
 
       <PostSearch key={keyword} action="/blog" keyword={keyword} />
 
