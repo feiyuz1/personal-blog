@@ -78,7 +78,7 @@ function Overview({
       <h1 className="sr-only">首页</h1>
       {/* 置顶 / 推荐文章 */}
       <section className="grid gap-8 lg:grid-cols-[1.3fr_0.7fr]">
-        <Panel title="推荐文章" description="精选内容，值得从头读起。">
+        <Panel title="推荐文章">
           <div className="grid gap-4">
             {featuredPosts.map((post) => (
               <PostCard key={post.slug} post={post} />
@@ -112,10 +112,7 @@ function Overview({
       </section>
 
       {/* 最新文章列表 */}
-      <Panel
-        title="最新更新"
-        description="最近发布或更新的文章，保持学习节奏。"
-      >
+      <Panel title="最新更新">
         <div className="grid gap-4">
           {latestPosts.map((post) => (
             <PostCard key={post.slug} post={post} />
