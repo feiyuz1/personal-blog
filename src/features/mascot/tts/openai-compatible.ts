@@ -16,6 +16,7 @@ type OpenAICompatibleTTSConfig = {
 
 const COSYVOICE_PROMPT_SEPARATOR = "<|endofprompt|>";
 const TERMINAL_PUNCTUATION = /[。.！？!?；;…，,、：:][”’"'）)】》」』]*$/u;
+const DIANA_TAIL_INSTRUCTION = "尾字读清，自然收声。";
 
 /**
  * 动态对话 TTS 的文本归一化：补齐句末停顿，并仅为硅基流动 CosyVoice
@@ -23,7 +24,10 @@ const TERMINAL_PUNCTUATION = /[。.！？!?；;…，,、：:][”’"'）)】�
  */
 export function prepareTTSProviderInput(
   text: string,
-  config: Pick<OpenAICompatibleTTSConfig, "provider" | "model" | "stylePrompt">,
+  config: Pick<
+    OpenAICompatibleTTSConfig,
+    "provider" | "model" | "voice" | "stylePrompt"
+  >,
   responseFormat: "mp3" | "wav",
 ) {
   const shouldInjectCosyVoicePrompt =
@@ -37,10 +41,20 @@ export function prepareTTSProviderInput(
     ? safeText
     : `${safeText}。`;
 
-  if (!shouldInjectCosyVoicePrompt || !config.stylePrompt.trim()) {
+  let prompt = config.stylePrompt.trim();
+  if (!shouldInjectCosyVoicePrompt || !prompt) {
     return punctuated;
   }
-  return `${config.stylePrompt.trim()}${COSYVOICE_PROMPT_SEPARATOR}${punctuated}`;
+  // 从动态请求注入尾字指令，固定 WAV 的生成配置和版本指纹无需变化。
+  if (
+    /(?:^|:)diana$/iu.test(config.voice.trim()) &&
+    !prompt.includes(DIANA_TAIL_INSTRUCTION)
+  ) {
+    prompt = prompt.replace(/句尾不要加速[。.]?$/u, "").trimEnd();
+    if (prompt && !TERMINAL_PUNCTUATION.test(prompt)) prompt += "。";
+    prompt += DIANA_TAIL_INSTRUCTION;
+  }
+  return `${prompt}${COSYVOICE_PROMPT_SEPARATOR}${punctuated}`;
 }
 
 export class OpenAICompatibleTTSProvider implements MascotTTSProvider {

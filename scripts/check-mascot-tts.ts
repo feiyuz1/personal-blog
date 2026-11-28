@@ -36,7 +36,7 @@ async function main() {
   };
 
   try {
-    const cosyVoice = new OpenAICompatibleTTSProvider({
+    const config = {
       provider: "siliconflow",
       baseUrl: "https://example.invalid/v1",
       apiKey: "test-key",
@@ -44,7 +44,8 @@ async function main() {
       voice: "test:diana",
       stylePrompt: "自然少女音，语速均匀，句尾不要加速。",
       speed: 0.95,
-    });
+    };
+    const cosyVoice = new OpenAICompatibleTTSProvider(config);
 
     await consumeAudio(cosyVoice, "这句话没有句号");
     await consumeAudio(cosyVoice, "这句话已经结束！”");
@@ -54,11 +55,15 @@ async function main() {
       "wav",
     );
     await consumeAudio(cosyVoice, "这个分句仍有下文，");
+    await consumeAudio(
+      new OpenAICompatibleTTSProvider({ ...config, voice: "test:anna" }),
+      "另一种音色。",
+    );
 
     assert.deepEqual(captured[0], {
       model: "FunAudioLLM/CosyVoice2-0.5B",
       input:
-        "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>这句话没有句号。",
+        "自然少女音，语速均匀，尾字读清，自然收声。<|endofprompt|>这句话没有句号。",
       voice: "test:diana",
       speed: 0.95,
       response_format: "mp3",
@@ -66,7 +71,7 @@ async function main() {
     });
     assert.equal(
       captured[1]?.input,
-      "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>这句话已经结束！”",
+      "自然少女音，语速均匀，尾字读清，自然收声。<|endofprompt|>这句话已经结束！”",
     );
     assert.equal(
       captured[2]?.input,
@@ -76,8 +81,12 @@ async function main() {
     assert.equal(captured[2]?.response_format, "wav");
     assert.equal(
       captured[3]?.input,
-      "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>这个分句仍有下文，",
+      "自然少女音，语速均匀，尾字读清，自然收声。<|endofprompt|>这个分句仍有下文，",
       "保留自然分句的逗号停顿",
+    );
+    assert.equal(
+      captured[4]?.input,
+      "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>另一种音色。",
     );
 
     console.log(

@@ -34,6 +34,40 @@ async function getErrorMessage(response: Response) {
   }
 }
 
+function softenHardAudioTail(buffer: AudioBuffer) {
+  const fadeSamples = Math.min(
+    buffer.length,
+    Math.round(buffer.sampleRate * 0.012),
+  );
+  if (fadeSamples < 2) return;
+
+  const probeSamples = Math.min(
+    buffer.length,
+    Math.round(buffer.sampleRate * 0.01),
+  );
+  const channels = Array.from(
+    { length: buffer.numberOfChannels },
+    (_, channel) => buffer.getChannelData(channel),
+  );
+  const endsAudibly = channels.some((samples) => {
+    let energy = 0;
+    for (let i = samples.length - probeSamples; i < samples.length; i += 1) {
+      energy += samples[i]! ** 2;
+    }
+    // 最后 10ms 高于约 -40 dBFS 才处理，保留自然衰减和弱尾音。
+    return energy / probeSamples >= 0.01 ** 2;
+  });
+  if (!endsAudibly) return;
+
+  const fadeStart = buffer.length - fadeSamples;
+  for (const samples of channels) {
+    for (let i = 0; i < fadeSamples; i += 1) {
+      const gain = 1 - i / (fadeSamples - 1);
+      samples[fadeStart + i] = samples[fadeStart + i]! * gain;
+    }
+  }
+}
+
 export class MascotAudioPlayer {
   private audio?: HTMLAudioElement;
   private audioContext?: AudioContext;
@@ -184,6 +218,8 @@ export class MascotAudioPlayer {
 
       let playing: Promise<void>;
       if (buffer && context) {
+        // 只改短尾部的幅度，继续按原音频时长排下一段。
+        softenHardAudioTail(buffer);
         const startAt = Math.max(context.currentTime, nextStartAt);
         playing = this.scheduleReplyAudio(context, buffer, startAt, signal);
         nextStartAt = startAt + buffer.duration;

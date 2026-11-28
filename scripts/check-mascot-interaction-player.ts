@@ -43,7 +43,7 @@ class FakeAudioContext {
 
   async decodeAudioData(data: ArrayBuffer) {
     if (FakeAudioContext.rejectDecode) throw new Error("不支持解码");
-    return { duration: 1, sequence: new Uint8Array(data)[0] };
+    return new FakeDecodedAudio(new Uint8Array(data)[0]);
   }
 
   createBufferSource() {
@@ -98,8 +98,29 @@ class FakeAudioContext {
   }
 }
 
+class FakeDecodedAudio {
+  readonly duration = 1;
+  readonly sampleRate = 1_000;
+  readonly length = 1_000;
+  readonly numberOfChannels = 2;
+  private readonly channels: Float32Array[];
+
+  constructor(sequence?: number) {
+    this.channels = [
+      new Float32Array(this.length).fill(0.125),
+      new Float32Array(this.length).fill(0.25),
+    ];
+    this.channels[0].fill(1 / 256, 980);
+    if (sequence !== 1) this.channels[1].fill(1 / 256, 980);
+  }
+
+  getChannelData(channel: number) {
+    return this.channels[channel];
+  }
+}
+
 class FakeBufferSource {
-  buffer?: { duration: number; sequence: number };
+  buffer?: FakeDecodedAudio;
   onended: (() => void) | null = null;
   startAt?: number;
   stopCalls = 0;
@@ -231,6 +252,18 @@ async function checkReplyPipeline() {
     assert.equal(requests.length, 0);
     reply.append("。");
     await until(() => sources.length === 1, "首句未在文本结束前播放");
+    const hardTail = sources[0]?.buffer?.getChannelData(1);
+    assert.equal(hardTail?.[984], 0.25, "淡出之前的语音保持原样");
+    assert.equal(hardTail?.[999], 0, "突然截止的音频应平滑降至零");
+    assert.ok(
+      hardTail![992] > 0 && hardTail![992] < 0.25,
+      "淡出中间仍保留一部分尾音",
+    );
+    assert.equal(
+      sources[0]?.buffer?.getChannelData(0)[999],
+      0,
+      "双声道分别处理，但需要同时完成淡出",
+    );
     assert.deepEqual(
       requests.map(({ text }) => text),
       ["这是第一句。"],
@@ -245,6 +278,9 @@ async function checkReplyPipeline() {
     assert.equal(requests.length, 1, "后续短句应先给合并留一点时间");
     reply.append(secondEnd);
     await until(() => sources.length === 2, "下一段未在首段结束前准备完");
+    const quietTail = sources[1]?.buffer?.getChannelData(1);
+    assert.equal(quietTail?.[979], 0.25, "自然收声的尾字保持原样");
+    assert.equal(quietTail?.[999], 1 / 256, "自然低电平尾部保持原样");
     assert.equal(sources[1]?.startAt, (sources[0]?.startAt ?? 0) + 1);
     assert.equal(phases.at(-1), "speaking", "预取不能覆盖正在播放的状态");
     const third =
