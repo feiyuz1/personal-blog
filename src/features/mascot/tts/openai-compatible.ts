@@ -15,7 +15,7 @@ type OpenAICompatibleTTSConfig = {
 };
 
 const COSYVOICE_PROMPT_SEPARATOR = "<|endofprompt|>";
-const TERMINAL_PUNCTUATION = /[。！？!?；;…][”’"'）)】》」』]*$/u;
+const TERMINAL_PUNCTUATION = /[。.！？!?；;…，,、：:][”’"'）)】》」』]*$/u;
 
 /**
  * 动态对话 TTS 的文本归一化：补齐句末停顿，并仅为硅基流动 CosyVoice

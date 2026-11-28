@@ -53,6 +53,7 @@ async function main() {
       "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>固定台词。",
       "wav",
     );
+    await consumeAudio(cosyVoice, "这个分句仍有下文，");
 
     assert.deepEqual(captured[0], {
       model: "FunAudioLLM/CosyVoice2-0.5B",
@@ -73,6 +74,11 @@ async function main() {
       "构建期 WAV 已携带风格提示，不能重复注入",
     );
     assert.equal(captured[2]?.response_format, "wav");
+    assert.equal(
+      captured[3]?.input,
+      "自然少女音，语速均匀，句尾不要加速。<|endofprompt|>这个分句仍有下文，",
+      "保留自然分句的逗号停顿",
+    );
 
     console.log(
       "动态 TTS 回归通过：句末标点完整，CosyVoice 风格提示只注入一次，音频正文可转发。",

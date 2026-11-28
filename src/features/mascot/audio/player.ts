@@ -5,6 +5,7 @@ import {
   type MascotInteractionVoiceId,
 } from "../core/interaction-voices";
 import type { MascotLive2DAdapter } from "../live2d";
+import { SpeechTextBuffer } from "./speech-text";
 
 type AudioPlayerOptions = {
   adapter: MascotLive2DAdapter;
@@ -16,54 +17,12 @@ type AudioPlayerOptions = {
 
 class MascotAudioPlayerError extends Error {}
 
-function plainTextForSpeech(markdown: string) {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " 代码片段已省略。 ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/!\[[^\]]*]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*>]\s+/gm, "")
-    .replace(/[|*_~]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function splitSpeechText(text: string, maxChars: number) {
-  const normalized = plainTextForSpeech(text);
-  if (!normalized) return [];
-
-  const sentences = normalized.match(/[^。！？!?；;]+[。！？!?；;]?/g) ?? [
-    normalized,
-  ];
-  const segments: string[] = [];
-  let current = "";
-
-  const pushLong = (value: string) => {
-    for (let offset = 0; offset < value.length; offset += maxChars) {
-      segments.push(value.slice(offset, offset + maxChars));
-    }
-  };
-
-  for (const sentence of sentences) {
-    const value = sentence.trim();
-    if (!value) continue;
-    if (value.length > maxChars) {
-      if (current) segments.push(current);
-      current = "";
-      pushLong(value);
-      continue;
-    }
-    if (current.length + value.length > maxChars) {
-      segments.push(current);
-      current = value;
-    } else {
-      current += value;
-    }
-  }
-  if (current) segments.push(current);
-  return segments;
-}
+type ReplySpeech = {
+  append(delta: string): void;
+  finish(): void;
+  cancel(): void;
+  done: Promise<void>;
+};
 
 async function getErrorMessage(response: Response) {
   const fallback = "语音暂时没有合成成功。";
@@ -83,7 +42,6 @@ export class MascotAudioPlayer {
   private animationFrame?: number;
   private objectUrl?: string;
   private requestController?: AbortController;
-  private streamReader?: ReadableStreamDefaultReader<Uint8Array>;
   private cancelPlayback?: () => void;
   private readonly interactionRequests = new Map<
     MascotInteractionVoiceId,
@@ -128,56 +86,171 @@ export class MascotAudioPlayer {
     oscillator.stop(context.currentTime + 0.01);
   }
 
-  async speak(markdown: string) {
+  startReplySpeech(): ReplySpeech {
     this.stop();
+    this.options.onPhaseChange("idle");
     const runId = this.runId;
-    const segments = splitSpeechText(
-      markdown,
-      Math.max(1, this.options.maxSegmentChars),
-    );
-    if (segments.length === 0) return;
     const controller = new AbortController();
+    const { signal } = controller;
     this.requestController = controller;
+    const text = new SpeechTextBuffer(
+      Math.max(1, this.options.maxSegmentChars),
+      signal,
+    );
 
-    try {
-      this.reportingPhase = true;
-      this.options.onPhaseChange("loading");
-      let pendingResponse = this.fetchSegment(segments[0]!, controller);
-      for (const [index] of segments.entries()) {
+    // 调用方在发送消息的点击链路上创建会话，让解锁仍处在用户手势中。
+    void this.unlock().catch(() => undefined);
+    let onPlaybackError!: (error: unknown) => void;
+    const interrupted = new Promise<void>((resolve, reject) => {
+      signal.addEventListener("abort", () => resolve(), { once: true });
+      onPlaybackError = reject;
+    });
+    const done = Promise.race([
+      this.playReply(text, controller, runId, onPlaybackError),
+      interrupted,
+    ])
+      .catch((error: unknown) => {
+        if (signal.aborted || runId !== this.runId) return;
+        this.options.onPhaseChange("error");
+        throw error instanceof MascotAudioPlayerError
+          ? error
+          : new MascotAudioPlayerError("语音暂时不可用，请稍后再试。");
+      })
+      .finally(() => {
+        controller.abort();
         if (runId !== this.runId) return;
-        const response = await pendingResponse;
-        const nextSegment = segments[index + 1];
-        if (nextSegment) {
-          // 当前段播放时并行准备下一段，避免句间再次等待网络首包。
-          pendingResponse = this.fetchSegment(nextSegment, controller);
-          void pendingResponse.catch(() => undefined);
-        }
-        await this.playAudioResponse(
-          response,
-          runId,
-          index === segments.length - 1,
-          controller.signal,
-        );
-      }
-      if (runId === this.runId) this.options.onPhaseChange("idle");
-    } catch (error) {
-      if (runId !== this.runId || isAbortError(error)) return;
-      this.options.onPhaseChange("error");
-      throw error instanceof MascotAudioPlayerError
-        ? error
-        : new MascotAudioPlayerError("语音暂时不可用，请稍后再试。");
-    } finally {
-      if (runId === this.runId) {
-        if (this.requestController === controller) {
-          this.requestController = undefined;
-        }
+        this.requestController = undefined;
         this.reportingPhase = false;
         this.releasePlaybackResources();
         this.options.adapter.setMouthOpen(0);
         this.options.adapter.setLipSyncActive?.(false);
         this.options.adapter.setState?.("idle");
+      });
+
+    return {
+      append: (delta) => text.append(delta),
+      finish: () => text.finish(),
+      cancel: () => {
+        if (this.requestController === controller) this.stop();
+      },
+      done,
+    };
+  }
+
+  private async playReply(
+    text: SpeechTextBuffer,
+    controller: AbortController,
+    runId: number,
+    onPlaybackError: (error: unknown) => void,
+  ) {
+    const { signal } = controller;
+    let previous = Promise.resolve();
+    let nextStartAt = 0;
+    let useMediaElement = false;
+    let started = false;
+
+    for (
+      let segment = await text.next();
+      segment;
+      segment = await text.next()
+    ) {
+      signal.throwIfAborted();
+      if (!started) {
+        started = true;
+        this.reportingPhase = true;
+        this.options.onPhaseChange("loading");
       }
+      let audio: { bytes: ArrayBuffer; mime: string };
+      try {
+        audio = await this.readReplyAudio(segment, controller);
+      } catch (error) {
+        // 下一段额度不足或合成失败时，先让已经在播放的这一句自然读完。
+        if (!signal.aborted) await previous;
+        throw error;
+      }
+      const { bytes, mime } = audio;
+
+      const context = useMediaElement ? undefined : this.audioContext;
+      let buffer: AudioBuffer | undefined;
+      if (context?.state === "running") {
+        try {
+          // 解码会转移 ArrayBuffer，保留原样本给 HTML 音频降级使用。
+          buffer = await context.decodeAudioData(bytes.slice(0));
+        } catch {
+          useMediaElement = true;
+        }
+      }
+      signal.throwIfAborted();
+
+      let playing: Promise<void>;
+      if (buffer && context) {
+        const startAt = Math.max(context.currentTime, nextStartAt);
+        playing = this.scheduleReplyAudio(context, buffer, startAt, signal);
+        nextStartAt = startAt + buffer.duration;
+      } else {
+        useMediaElement = true;
+        await previous;
+        signal.throwIfAborted();
+        playing = this.playAudioBlob(new Blob([bytes], { type: mime }), runId);
+      }
+      void playing.catch(onPlaybackError);
+      // 预先把下一段排到同一时间轴，播完当前段再开始请求第三段。
+      await previous;
+      previous = playing;
     }
+
+    await previous;
+    signal.throwIfAborted();
+    if (started) {
+      await this.awaitTailHold();
+      signal.throwIfAborted();
+      this.options.onPhaseChange("idle");
+    }
+  }
+
+  private scheduleReplyAudio(
+    context: AudioContext,
+    buffer: AudioBuffer,
+    startAt: number,
+    signal: AbortSignal,
+  ) {
+    if (!this.analyser) {
+      this.analyser = this.createAnalyser(context);
+      this.options.adapter.setLipSyncActive?.(true);
+      this.options.adapter.setState?.("speaking");
+      this.options.onPhaseChange("speaking");
+      this.startLipSync();
+    }
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.analyser);
+    return new Promise<void>((resolve, reject) => {
+      const finish = () => {
+        source.onended = null;
+        signal.removeEventListener("abort", stop);
+        source.disconnect();
+        resolve();
+      };
+      const stop = () => {
+        try {
+          source.stop();
+        } catch {
+          // 音频上下文已释放时也要结束等待。
+        } finally {
+          finish();
+        }
+      };
+      source.onended = finish;
+      signal.addEventListener("abort", stop, { once: true });
+      try {
+        source.start(startAt);
+      } catch (error) {
+        source.onended = null;
+        signal.removeEventListener("abort", stop);
+        source.disconnect();
+        reject(error);
+      }
+    });
   }
 
   async preloadInteractionVoices() {
@@ -257,13 +330,13 @@ export class MascotAudioPlayer {
     if (context && context.state !== "closed") void context.close();
   }
 
-  private async fetchSegment(text: string, controller: AbortController) {
-    this.options.onPhaseChange("loading");
+  private async readReplyAudio(text: string, controller: AbortController) {
+    const { signal } = controller;
     const response = await fetch("/api/mascot/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
-      signal: controller.signal,
+      signal,
     });
     if (!response.ok) {
       throw new MascotAudioPlayerError(await getErrorMessage(response));
@@ -271,40 +344,16 @@ export class MascotAudioPlayer {
     if (!response.body) {
       throw new MascotAudioPlayerError("语音服务没有返回可播放的音频。");
     }
-    return response;
-  }
-
-  private async playAudioResponse(
-    response: Response,
-    runId: number,
-    holdTail = false,
-    abortSignal?: AbortSignal,
-  ) {
-    const contentType = (response.headers.get("content-type") ?? "audio/mpeg")
-      .split(";", 1)[0]!
-      .trim()
-      .toLowerCase();
-    if (
-      response.body &&
-      typeof MediaSource !== "undefined" &&
-      MediaSource.isTypeSupported(contentType)
-    ) {
-      await this.playAudioMediaStream(
-        response.body,
-        contentType,
-        runId,
-        holdTail,
-        abortSignal,
-      );
-      return;
-    }
-
-    const audioBlob = await response.blob();
-    if (!audioBlob.size) {
+    signal.throwIfAborted();
+    const bytes = await response.arrayBuffer();
+    signal.throwIfAborted();
+    if (!bytes.byteLength) {
       throw new MascotAudioPlayerError("语音服务返回了空音频。");
     }
-    if (runId !== this.runId) return;
-    await this.playAudioBlob(audioBlob, runId, holdTail);
+    return {
+      bytes,
+      mime: response.headers.get("content-type") ?? "audio/mpeg",
+    };
   }
 
   private async cacheInteractionVoice(id: MascotInteractionVoiceId) {
@@ -339,99 +388,11 @@ export class MascotAudioPlayer {
     return request;
   }
 
-  private async playAudioBlob(
-    audioBlob: Blob,
-    runId: number,
-    holdTail = false,
-  ) {
+  private async playAudioBlob(audioBlob: Blob, runId: number) {
     this.releasePlaybackResources();
     this.objectUrl = URL.createObjectURL(audioBlob);
     const audio = new Audio(this.objectUrl);
-    await this.playAudioElement(audio, runId, { holdTail });
-  }
-
-  private async playAudioMediaStream(
-    body: ReadableStream<Uint8Array>,
-    contentType: string,
-    runId: number,
-    holdTail = false,
-    abortSignal?: AbortSignal,
-  ) {
-    this.releasePlaybackResources();
-    const mediaSource = new MediaSource();
-    this.objectUrl = URL.createObjectURL(mediaSource);
-    const audio = new Audio(this.objectUrl);
-    const appendPromise = this.appendMediaSource(
-      mediaSource,
-      body,
-      contentType,
-      runId,
-      abortSignal,
-    );
-
-    await Promise.all([
-      appendPromise,
-      this.playAudioElement(audio, runId, { holdTail }),
-    ]);
-  }
-
-  private async appendMediaSource(
-    mediaSource: MediaSource,
-    body: ReadableStream<Uint8Array>,
-    contentType: string,
-    runId: number,
-    abortSignal?: AbortSignal,
-  ) {
-    await new Promise<void>((resolve, reject) => {
-      if (abortSignal?.aborted) {
-        reject(signalAbortError(abortSignal));
-        return;
-      }
-      if (mediaSource.readyState === "open") {
-        resolve();
-        return;
-      }
-      const opened = () => {
-        cleanup();
-        resolve();
-      };
-      const closed = () => {
-        cleanup();
-        reject(new MascotAudioPlayerError("浏览器无法建立流式音频通道。"));
-      };
-      const aborted = () => {
-        cleanup();
-        reject(signalAbortError(abortSignal));
-      };
-      const cleanup = () => {
-        mediaSource.removeEventListener("sourceopen", opened);
-        mediaSource.removeEventListener("sourceclose", closed);
-        abortSignal?.removeEventListener("abort", aborted);
-      };
-      mediaSource.addEventListener("sourceopen", opened, { once: true });
-      mediaSource.addEventListener("sourceclose", closed, { once: true });
-      abortSignal?.addEventListener("abort", aborted, { once: true });
-    });
-    if (runId !== this.runId) return;
-
-    const sourceBuffer = mediaSource.addSourceBuffer(contentType);
-    const reader = body.getReader();
-    this.streamReader = reader;
-    try {
-      while (runId === this.runId) {
-        if (abortSignal?.aborted) throw signalAbortError(abortSignal);
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value.byteLength) continue;
-        await appendSourceBuffer(sourceBuffer, value, abortSignal);
-      }
-      if (runId === this.runId && mediaSource.readyState === "open") {
-        mediaSource.endOfStream();
-      }
-    } finally {
-      if (this.streamReader === reader) this.streamReader = undefined;
-      reader.releaseLock();
-    }
+    await this.playAudioElement(audio, runId);
   }
 
   private async playAudioUrl(
@@ -538,11 +499,8 @@ export class MascotAudioPlayer {
       }
 
       const source = context.createMediaElementSource(audio);
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 512;
-      analyser.smoothingTimeConstant = 0.2;
+      const analyser = this.createAnalyser(context);
       source.connect(analyser);
-      analyser.connect(context.destination);
       if (runId !== this.runId || this.audio !== audio) {
         source.disconnect();
         analyser.disconnect();
@@ -556,12 +514,22 @@ export class MascotAudioPlayer {
       this.analyser = analyser;
     } catch {
       // Web Audio 分析不可用时仍保留基础音频播放能力。
-      this.source = undefined;
-      this.analyser = undefined;
+      if (runId === this.runId && this.audio === audio) {
+        this.source = undefined;
+        this.analyser = undefined;
+      }
       if (createdContext && context && context.state !== "closed") {
         void context.close();
       }
     }
+  }
+
+  private createAnalyser(context: AudioContext) {
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.2;
+    analyser.connect(context.destination);
+    return analyser;
   }
 
   private startLipSync() {
@@ -571,12 +539,12 @@ export class MascotAudioPlayer {
     this.smoothedMouth = 0;
 
     const update = () => {
-      if (!this.analyser || !this.audio) return;
-      if (this.audio.paused) {
+      if (this.analyser !== analyser) return;
+      if (this.audio?.paused) {
         this.animationFrame = requestAnimationFrame(update);
         return;
       }
-      this.analyser.getByteTimeDomainData(samples);
+      analyser.getByteTimeDomainData(samples);
       let squareSum = 0;
       for (const sample of samples) {
         const centered = (sample - 128) / 128;
@@ -662,9 +630,6 @@ export class MascotAudioPlayer {
     const cancelPlayback = this.cancelPlayback;
     this.cancelPlayback = undefined;
     cancelPlayback?.();
-    const streamReader = this.streamReader;
-    this.streamReader = undefined;
-    void streamReader?.cancel().catch(() => undefined);
     this.source?.disconnect();
     this.analyser?.disconnect();
     this.source = undefined;
@@ -676,58 +641,6 @@ export class MascotAudioPlayer {
   }
 }
 
-function appendSourceBuffer(
-  sourceBuffer: SourceBuffer,
-  chunk: Uint8Array,
-  abortSignal?: AbortSignal,
-) {
-  return new Promise<void>((resolve, reject) => {
-    if (abortSignal?.aborted) {
-      reject(signalAbortError(abortSignal));
-      return;
-    }
-    const completed = () => {
-      cleanup();
-      resolve();
-    };
-    const failed = () => {
-      cleanup();
-      reject(new MascotAudioPlayerError("流式语音数据无法继续播放。"));
-    };
-    const aborted = () => {
-      cleanup();
-      try {
-        if (sourceBuffer.updating) sourceBuffer.abort();
-      } catch {
-        // MediaSource 已关闭时 abort 会抛错，原始 AbortError 更能说明取消原因。
-      }
-      reject(signalAbortError(abortSignal));
-    };
-    const cleanup = () => {
-      sourceBuffer.removeEventListener("updateend", completed);
-      sourceBuffer.removeEventListener("error", failed);
-      abortSignal?.removeEventListener("abort", aborted);
-    };
-    sourceBuffer.addEventListener("updateend", completed, { once: true });
-    sourceBuffer.addEventListener("error", failed, { once: true });
-    abortSignal?.addEventListener("abort", aborted, { once: true });
-    try {
-      sourceBuffer.appendBuffer(new Uint8Array(chunk).buffer);
-    } catch (error) {
-      cleanup();
-      reject(error);
-    }
-  });
-}
-
-function signalAbortError(signal?: AbortSignal) {
-  return signal?.reason instanceof Error
-    ? signal.reason
-    : new DOMException("Audio playback aborted", "AbortError");
-}
-
 function isAbortError(error: unknown) {
   return error instanceof DOMException && error.name === "AbortError";
 }
-
-export { plainTextForSpeech, splitSpeechText };

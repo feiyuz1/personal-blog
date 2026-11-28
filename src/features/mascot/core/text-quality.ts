@@ -34,11 +34,13 @@ export function hasLikelyGenerationArtifacts(value: string) {
  * 清理当前模型回复中的高置信度生成噪声。
  * 至少出现三次中文夹心孤立 D 才处理，并保护常见合法术语，降低误删风险。
  */
-export function sanitizeGeneratedText(value: string) {
+export function sanitizeGeneratedText(value: string, context = value) {
   const normalized = value.replaceAll("\uFFFD", "");
   const protectedText = protectLegitimateDTerms(normalized);
   const isolatedDCount =
-    protectedText.match(SUSPICIOUS_ISOLATED_D)?.length ?? 0;
+    context === value
+      ? (protectedText.match(SUSPICIOUS_ISOLATED_D)?.length ?? 0)
+      : suspiciousIsolatedDCount(context.replaceAll("\uFFFD", ""));
   if (isolatedDCount < 3) return normalized;
 
   // 仅在整段已高置信度判定为污染后，才一并折叠截图中“问题问题问题”式重复。

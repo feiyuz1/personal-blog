@@ -86,18 +86,19 @@ export function MascotChat({
   ]);
   const [memoryNoticeOpen, setMemoryNoticeOpen] = useState(false);
   const abortController = useRef<AbortController | null>(null);
+  const replySpeech = useRef<ReturnType<
+    MascotAudioPlayer["startReplySpeech"]
+  > | null>(null);
   const activeAssistantId = useRef<string | null>(null);
   const closeButton = useRef<HTMLButtonElement | null>(null);
   const scrollAnchor = useRef<HTMLDivElement | null>(null);
 
   const chatPhase = useMascotStore((state) => state.chatPhase);
-  const voiceEnabled = useMascotStore((state) => state.voiceEnabled);
   const voicePhase = useMascotStore((state) => state.voicePhase);
   const voiceNotice = useMascotStore((state) => state.voiceNotice);
   const conversationId = useMascotStore((state) => state.currentConversationId);
   const setChatPhase = useMascotStore((state) => state.setChatPhase);
   const setVoiceNotice = useMascotStore((state) => state.setVoiceNotice);
-  const setVoicePhase = useMascotStore((state) => state.setVoicePhase);
   const setConversationId = useMascotStore((state) => state.setConversationId);
   const generating = chatPhase === "thinking" || chatPhase === "streaming";
   const voiceAvailable =
@@ -111,6 +112,7 @@ export function MascotChat({
     if (open) return;
     abortController.current?.abort();
     abortController.current = null;
+    replySpeech.current = null;
     activeAssistantId.current = null;
     audioPlayer.stop();
     setChatPhase("idle");
@@ -136,6 +138,7 @@ export function MascotChat({
   useEffect(
     () => () => {
       abortController.current?.abort();
+      replySpeech.current = null;
       audioPlayer.stop();
     },
     [audioPlayer],
@@ -161,13 +164,27 @@ export function MascotChat({
       return;
     }
 
-    audioPlayer.stop();
+    const speech =
+      voiceAvailable && useMascotStore.getState().voiceEnabled
+        ? audioPlayer.startReplySpeech()
+        : null;
+    if (!speech) audioPlayer.stop();
+    replySpeech.current = speech;
     setVoiceNotice(undefined);
-    if (voiceEnabled) {
-      setVoicePhase("idle");
-      void audioPlayer
-        .unlock()
-        .catch((error) => setVoiceNotice(voiceErrorMessage(error)));
+    if (speech) {
+      // 文字与语音独立完成，语音报错只影响它所在的这一轮。
+      void speech.done
+        .catch((error: unknown) => {
+          if (
+            replySpeech.current === speech &&
+            useMascotStore.getState().voiceEnabled
+          ) {
+            setVoiceNotice(voiceErrorMessage(error));
+          }
+        })
+        .finally(() => {
+          if (replySpeech.current === speech) replySpeech.current = null;
+        });
     }
 
     const userMessage: DisplayMascotMessage = {
@@ -237,15 +254,16 @@ export function MascotChat({
 
       let receivedFirstChunk = false;
       const appendText = (chunk: string) => {
-        if (!chunk) return;
+        if (!chunk || !isCurrentRequest()) return;
         rawText += chunk;
         // 每次都基于完整累计文本重算，兼容孤立 D 恰好跨网络分块的情况。
         completeText = sanitizeGeneratedText(rawText);
-        if (!receivedFirstChunk && isCurrentRequest()) {
+        if (!receivedFirstChunk) {
           receivedFirstChunk = true;
           setChatPhase("streaming");
         }
         replaceAssistant(assistantId, completeText);
+        speech?.append(chunk);
       };
 
       if (
@@ -273,19 +291,14 @@ export function MascotChat({
         appendText(decoder.decode());
       }
       clearStreamTimeout();
+      if (!isCurrentRequest()) return;
       completeText = sanitizeGeneratedText(rawText);
       if (!completeText.trim()) throw new Error(FRIENDLY_AI_ERROR);
       replaceAssistant(assistantId, completeText);
-      if (isCurrentRequest()) setChatPhase("idle");
-
-      if (useMascotStore.getState().voiceEnabled && voiceAvailable && open) {
-        try {
-          await audioPlayer.speak(completeText);
-        } catch (error) {
-          setVoiceNotice(voiceErrorMessage(error));
-        }
-      }
+      speech?.finish();
+      setChatPhase("idle");
     } catch (error) {
+      speech?.cancel();
       if (streamTimedOut) {
         replaceAssistant(
           assistantId,
@@ -325,6 +338,7 @@ export function MascotChat({
     const assistantId = activeAssistantId.current;
     abortController.current?.abort();
     abortController.current = null;
+    replySpeech.current = null;
     activeAssistantId.current = null;
     if (assistantId) removeAssistantIfEmpty(assistantId);
     audioPlayer.stop();
