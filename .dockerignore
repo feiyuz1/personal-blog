@@ -14,3 +14,4 @@ npm-debug.log*
 Dockerfile
 compose*.yml
 .github
+geoip

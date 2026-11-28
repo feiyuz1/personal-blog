@@ -79,6 +79,7 @@ model Post {
   author      User       @relation(fields: [authorId], references: [id], onDelete: Restrict)
   postTags    PostTag[]
   comments    Comment[]
+  siteViews   SitePageView[]
 
   @@index([status])
   @@index([publishedAt])
@@ -193,13 +194,55 @@ model ContentBlock {
 }
 
 model SiteVisitor {
-  id         String   @id @db.VarChar(64)
-  username   String?  @db.VarChar(50)
-  pageViews  BigInt   @default(0) @map("page_views")
-  lastSeenAt DateTime @default(now()) @updatedAt @map("last_seen_at")
+  id          String             @id @db.VarChar(64)
+  username    String?            @db.VarChar(50)
+  pageViews   BigInt             @default(0) @map("page_views")
+  firstSeenAt DateTime?          @map("first_seen_at")
+  lastSeenAt  DateTime           @default(now()) @updatedAt @map("last_seen_at")
+  sessions    SiteVisitSession[]
 
   @@index([lastSeenAt])
   @@map("site_visitors")
+}
+
+model SiteVisitSession {
+  id           String         @id @default(uuid()) @db.Uuid
+  visitorId    String         @map("visitor_id") @db.VarChar(64)
+  startedAt    DateTime       @default(now()) @map("started_at")
+  lastSeenAt   DateTime       @default(now()) @map("last_seen_at")
+  entryPath    String         @map("entry_path") @db.VarChar(1024)
+  referrerHost String?        @map("referrer_host") @db.VarChar(253)
+  utmSource    String?        @map("utm_source") @db.VarChar(100)
+  utmMedium    String?        @map("utm_medium") @db.VarChar(100)
+  utmCampaign  String?        @map("utm_campaign") @db.VarChar(100)
+  device       String         @db.VarChar(32)
+  browser      String?        @db.VarChar(60)
+  os           String?        @db.VarChar(60)
+  country      String?        @db.Char(2)
+  region       String?        @db.VarChar(100)
+  visitor      SiteVisitor    @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  pageViews    SitePageView[]
+
+  @@index([visitorId, lastSeenAt])
+  @@index([startedAt])
+  @@map("site_visit_sessions")
+}
+
+model SitePageView {
+  id               String           @id @default(uuid()) @db.Uuid
+  sessionId        String           @map("session_id") @db.Uuid
+  postId           BigInt?          @map("post_id")
+  path             String           @db.VarChar(1024)
+  viewedAt         DateTime         @default(now()) @map("viewed_at")
+  visibleSeconds   Int              @default(0) @map("visible_seconds")
+  maxScrollPercent Int              @default(0) @map("max_scroll_percent")
+  session          SiteVisitSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  post             Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId, viewedAt])
+  @@index([viewedAt])
+  @@index([postId])
+  @@map("site_page_views")
 }
 
 enum MascotUsageScope {

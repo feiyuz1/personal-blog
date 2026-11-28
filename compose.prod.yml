@@ -46,6 +46,10 @@ services:
       SESSION_SECRET: ${SESSION_SECRET}
       APP_ORIGIN: ${APP_ORIGIN}
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
+      ANALYTICS_GEOIP_DATABASE: ${ANALYTICS_GEOIP_DATABASE:-}
+      ANALYTICS_TRUST_PROXY_HEADERS: ${ANALYTICS_TRUST_PROXY_HEADERS:-true}
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
       # Live2D AI 看板娘：Compose 只透传服务端配置，不会把密钥放进浏览器 bundle。
       MASCOT_ENABLED: ${MASCOT_ENABLED:-true}
       MASCOT_LIVE2D_ENABLED: ${MASCOT_LIVE2D_ENABLED:-true}
@@ -97,6 +101,10 @@ services:
     # 应用上传文件持久化到命名卷，重建容器不丢失
     volumes:
       - uploads_data:/app/public/uploads
+      - type: bind
+        source: ${ANALYTICS_GEOIP_DIRECTORY:-./geoip}
+        target: /app/geoip
+        read_only: true
     # 仅暴露给 nginx，不直接对外
     expose:
       - "3000"

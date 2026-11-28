@@ -91,6 +91,7 @@ export function PostDetailPage({
 
       <section
         aria-label="文章正文"
+        data-analytics-article
         className="min-w-0 rounded-[1.5rem] border border-black/5 bg-white/90 px-5 py-8 shadow-[0_18px_44px_rgba(34,58,45,0.06)] sm:px-8 md:py-12"
       >
         <div className="mx-auto max-w-[48rem]">

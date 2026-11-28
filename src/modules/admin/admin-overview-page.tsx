@@ -1,21 +1,24 @@
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Panel } from "@/components/ui/panel";
 import { AdminTrafficPanel } from "@/modules/admin/admin-traffic-panel";
+import { AdminTrafficReport } from "@/modules/admin/admin-traffic-report";
+import type { TrafficRange, TrafficReport } from "@/services/traffic-report";
 import type { SiteTraffic } from "@/services/visit-service";
 import type { AdminOverview } from "@/types/content";
 
 export function AdminOverviewPage({
   overview,
   traffic,
+  range,
+  report,
 }: {
   overview: AdminOverview;
   traffic: SiteTraffic | null;
+  range: TrafficRange;
+  report: TrafficReport | null;
 }) {
   return (
-    <AdminShell
-      title="后台概览"
-      description="查看内容、访问统计和待审核评论。"
-    >
+    <AdminShell title="后台概览" description="查看内容、访问统计和待审核评论。">
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {overview.metrics.map((metric) => (
           <Panel key={metric.label} title={metric.label}>
@@ -30,6 +33,7 @@ export function AdminOverviewPage({
       </div>
 
       <AdminTrafficPanel traffic={traffic} />
+      <AdminTrafficReport range={range} report={report} />
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Panel title="快捷操作">

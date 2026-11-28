@@ -107,9 +107,20 @@ npm run build
 ### 访问统计
 
 - 文章详情显示累计浏览次数。打开公开页面或刷新时，浏览器上报一次访问；链接预加载、后台页面和 404 页面不计数。
-- 登录后台后，在「后台概览 → 访问统计」查看全站浏览量、独立访客数和近期访客。匿名访客通过本站 Cookie 去重，已登录访客按账号去重。换浏览器或清除 Cookie 后，匿名访问会产生新的访客记录。同一浏览器在登录前后可能分别计为匿名访客和已登录访客。
-- 访问统计存储匿名编号或已登录账号、浏览次数和最近访问时间，不记录 IP 或设备指纹。当前只有管理员可登录，普通读者显示为匿名访客。
-- 上线前执行 `npx prisma migrate deploy` 创建访客统计表，并确认 `APP_ORIGIN` 包含站点公开地址。全站统计从启用后开始累计，文章已有的浏览次数会保留。
+- 在「后台概览 → 访问统计」切换最近 7 天或 30 天，查看每日浏览量和独立访客、新访客与回访访客占比、来源与 UTM 活动、入口页、热门文章、设备和地区。点开近期访客或从「查看全部访客」进入列表，可查看首次和最近访问、访问次数，以及近期每次访问的页面路径、阅读时长和进度。
+- 匿名访客通过本站 Cookie 去重，已登录访客按后台或 GitHub 账号去重。后台登录和 GitHub 登录同时有效时，以后台账号计数。同一浏览器登录前后的匿名记录和账号记录独立计数。
+- 以北京时间划分自然日。连续 30 分钟没有打开页面，或从新的 UTM 活动链接进入时，开启新的一次访问。阅读时长以页面在前台可见的时间估算，每页最多计 30 分钟。正文底部进入视口时计为读到结尾。来源保存外部域名及明确设置的 `utm_source`、`utm_medium`、`utm_campaign`，站内路径不带查询参数。
+- 升级前执行 `npx prisma migrate deploy`，并确认 `APP_ORIGIN` 包含站点公开地址。已有浏览量和访客累计数会保留，访问明细和趋势从新版启用后开始生成。
+
+#### 启用地区统计
+
+下载 MaxMind GeoLite2 City 数据库，把 `GeoLite2-City.mmdb` 放到宿主机 `./geoip`，在 `.env.prod` 中设置 `ANALYTICS_GEOIP_DATABASE=/app/geoip/GeoLite2-City.mmdb`。也可以用 `ANALYTICS_GEOIP_DIRECTORY` 指定其他宿主目录。非 Compose 部署时直接把 `ANALYTICS_GEOIP_DATABASE` 指向服务器上的数据库文件。 [MaxMind 数据库文档](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/)
+
+只有应用位于可信反向代理后、且代理覆盖 `X-Real-IP` 时才启用 `ANALYTICS_TRUST_PROXY_HEADERS=true`。仓库的 Compose 和 Nginx 配置会覆盖该请求头。若 Nginx 前还有 CDN，先配置可信的真实 IP 转发，以免统计到 CDN 的地区。应用在本地查询 IP 对应的国家及省州，未查到时显示「未知」。替换同路径的数据库后需重启应用。访问统计不保存原始 IP、浏览器原始标识或设备指纹。
+
+#### 启用 GitHub 读者登录
+
+在 GitHub 注册 OAuth App，把回调设为站点公开地址加 `/api/auth/github/callback`。在服务端配置 `GITHUB_OAUTH_CLIENT_ID` 和 `GITHUB_OAUTH_CLIENT_SECRET`，并让 `NEXT_PUBLIC_SITE_URL` 的源包含在 `APP_ORIGIN` 内。公开站点需要 HTTPS，本地可用 `http://localhost:3000` 测试。启用后读者可以从站点页脚主动登录。访问统计使用公开 GitHub 用户名，不获取邮箱或保存 GitHub 访问令牌。读者身份不授予后台权限。[GitHub OAuth 文档](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
 
 ### API
 
