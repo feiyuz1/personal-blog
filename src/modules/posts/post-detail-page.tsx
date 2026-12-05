@@ -6,9 +6,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHero } from "@/components/ui/page-hero";
 import { Panel } from "@/components/ui/panel";
 import { Pill } from "@/components/ui/pill";
-import { PostComments } from "@/modules/posts/post-comments";
 import type { CommentNode } from "@/services/content-service";
 import type { PostDetail } from "@/types/content";
+
+import { getArticleOutline } from "./article-outline";
+import { ArticleTableOfContents } from "./article-table-of-contents";
+import { PostComments } from "./post-comments";
 
 export function PostDetailPage({
   post,
@@ -36,8 +39,10 @@ export function PostDetailPage({
     );
   }
 
+  const { headingIds, sections } = getArticleOutline(post.content);
+
   return (
-    <article className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10 md:px-10 md:py-14">
+    <article className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10 [--article-anchor-offset:7.5rem] md:px-10 md:py-14 md:[--article-anchor-offset:5.5rem]">
       <PageHero
         eyebrow={post.category.name}
         title={post.title}
@@ -89,68 +94,46 @@ export function PostDetailPage({
         }
       />
 
-      <section
-        aria-label="文章正文"
-        data-analytics-article
-        className="min-w-0 rounded-[1.5rem] border border-black/5 bg-white/90 px-5 py-8 shadow-[0_18px_44px_rgba(34,58,45,0.06)] sm:px-8 md:py-12"
-      >
-        <div className="mx-auto max-w-[48rem]">
-          <MarkdownContent content={post.content} />
-        </div>
-      </section>
-
-      {/* 侧边栏：目录 + 上下篇 */}
-      <div className="grid gap-8 lg:grid-cols-[1fr_280px]">
-        <div /> {/* 占位，保持布局 */}
-        <aside className="space-y-6">
-          {/* 目录 */}
-          {post.toc.length > 0 ? (
-            <Panel title="目录" description="快速跳转到各章节">
-              <nav aria-label="文章目录">
-                <ul className="space-y-2.5 text-sm">
-                  {post.toc.map((item) => (
-                    <li key={item}>
-                      <a
-                        href={`#${item.toLowerCase().replace(/\s+/g, "-")}`}
-                        className="block text-slate-600 transition hover:text-emerald-800"
-                      >
-                        {item}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            </Panel>
-          ) : null}
-
-          {/* 上一篇 / 下一篇 */}
-          <Panel title="上下篇" description="继续阅读其他文章">
-            <nav className="space-y-3 text-sm" aria-label="文章导航">
-              {post.previousPostSlug ? (
-                <Link
-                  href={`/posts/${post.previousPostSlug}`}
-                  className="group flex items-center gap-2 text-slate-700 transition hover:text-emerald-800"
-                >
-                  <span>&larr;</span>
-                  <span>上一篇文章</span>
-                </Link>
-              ) : null}
-              {post.nextPostSlug ? (
-                <Link
-                  href={`/posts/${post.nextPostSlug}`}
-                  className="group flex items-center justify-between gap-2 text-slate-700 transition hover:text-emerald-800"
-                >
-                  <span>下一篇文章</span>
-                  <span>&rarr;</span>
-                </Link>
-              ) : null}
-              {!post.previousPostSlug && !post.nextPostSlug ? (
-                <p className="text-slate-400">暂无关联文章</p>
-              ) : null}
-            </nav>
-          </Panel>
-        </aside>
+      <div className="flex flex-col gap-4 lg:flex-row lg:gap-8">
+        {sections.length > 0 && <ArticleTableOfContents sections={sections} />}
+        <section
+          aria-label="文章正文"
+          data-analytics-article
+          className="min-w-0 flex-1 rounded-[1.5rem] border border-black/5 bg-white/90 px-5 py-8 shadow-[0_18px_44px_rgba(34,58,45,0.06)] sm:px-8 md:py-12"
+        >
+          <div className="mx-auto max-w-[48rem]">
+            <MarkdownContent content={post.content} headingIds={headingIds} />
+          </div>
+        </section>
       </div>
+
+      <aside className="lg:ml-auto lg:w-[280px]">
+        <Panel title="上下篇" description="继续阅读其他文章">
+          <nav className="space-y-3 text-sm" aria-label="文章导航">
+            {post.previousPostSlug ? (
+              <Link
+                href={`/posts/${post.previousPostSlug}`}
+                className="group flex items-center gap-2 text-slate-700 transition hover:text-emerald-800"
+              >
+                <span>&larr;</span>
+                <span>上一篇文章</span>
+              </Link>
+            ) : null}
+            {post.nextPostSlug ? (
+              <Link
+                href={`/posts/${post.nextPostSlug}`}
+                className="group flex items-center justify-between gap-2 text-slate-700 transition hover:text-emerald-800"
+              >
+                <span>下一篇文章</span>
+                <span>&rarr;</span>
+              </Link>
+            ) : null}
+            {!post.previousPostSlug && !post.nextPostSlug ? (
+              <p className="text-slate-400">暂无关联文章</p>
+            ) : null}
+          </nav>
+        </Panel>
+      </aside>
 
       {/* 评论区：展示已通过评论并支持提交新评论 */}
       {post.id ? (

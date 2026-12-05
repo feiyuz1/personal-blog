@@ -26,13 +26,36 @@ function isSafeImageSource(src: string) {
   );
 }
 
-export function MarkdownContent({ content }: { content: string }) {
+export function MarkdownContent({
+  content,
+  headingIds,
+}: {
+  content: string;
+  headingIds?: ReadonlyMap<number, string>;
+}) {
+  function getHeadingAnchor(offset?: number) {
+    const id = offset === undefined ? undefined : headingIds?.get(offset);
+    return id ? { id, tabIndex: -1 } : undefined;
+  }
+
   return (
     <div className={styles.markdown}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypePrism, { ignoreMissing: true }]]}
         components={{
+          h2: ({ node, ...props }) => (
+            <h2
+              {...props}
+              {...getHeadingAnchor(node?.position?.start.offset)}
+            />
+          ),
+          h3: ({ node, ...props }) => (
+            <h3
+              {...props}
+              {...getHeadingAnchor(node?.position?.start.offset)}
+            />
+          ),
           p: ({ node, children }) => {
             const image = node?.children.length === 1 ? node.children[0] : null;
             if (
