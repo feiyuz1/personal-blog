@@ -15,7 +15,7 @@ interface AboutPageProps {
 const focusItems = [
   { label: "主平台", value: "Unreal Engine 5" },
   { label: "核心方向", value: "三维图形 · 应用开发" },
-  { label: "常用语言", value: "C++ · HLSL" },
+  { label: "常用语言", value: "C++" },
 ];
 
 function AboutFocusCard() {
