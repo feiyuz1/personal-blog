@@ -3,10 +3,10 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-type ArticleHeading = { id: string; title: string };
-
-export type ArticleOutlineSection = ArticleHeading & {
-  children: ArticleHeading[];
+export type ArticleOutlineSection = {
+  id: string;
+  title: string;
+  children: ArticleOutlineSection[];
 };
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
@@ -15,10 +15,10 @@ export function getArticleOutline(content: string) {
   const headingIds = new Map<number, string>();
   const usedIds = new Set<string>();
   const sections: ArticleOutlineSection[] = [];
-  let currentSection: ArticleOutlineSection | undefined;
+  const parents: { depth: number; section: ArticleOutlineSection }[] = [];
 
   for (const node of markdown.parse(content).children) {
-    if (node.type !== "heading" || (node.depth !== 2 && node.depth !== 3)) {
+    if (node.type !== "heading" || node.depth > 3) {
       continue;
     }
 
@@ -31,7 +31,9 @@ export function getArticleOutline(content: string) {
       .toLowerCase()
       .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
       .replace(/^-|-$/g, "");
-    const baseId = `section-${slug || "heading"}`;
+    // Keep existing section anchors stable when a first-level heading shares their text.
+    const prefix = node.depth === 1 ? "chapter" : "section";
+    const baseId = `${prefix}-${slug || "heading"}`;
     let id = baseId;
     for (let suffix = 2; usedIds.has(id); suffix++) {
       id = `${baseId}-${suffix}`;
@@ -39,14 +41,13 @@ export function getArticleOutline(content: string) {
     usedIds.add(id);
     headingIds.set(offset, id);
 
-    if (node.depth === 2) {
-      currentSection = { id, title, children: [] };
-      sections.push(currentSection);
-    } else if (currentSection) {
-      currentSection.children.push({ id, title });
-    } else {
-      sections.push({ id, title, children: [] });
+    while (parents.length && parents[parents.length - 1].depth >= node.depth) {
+      parents.pop();
     }
+    const siblings = parents.at(-1)?.section.children ?? sections;
+    const section = { id, title, children: [] };
+    siblings.push(section);
+    parents.push({ depth: node.depth, section });
   }
 
   return { headingIds, sections };

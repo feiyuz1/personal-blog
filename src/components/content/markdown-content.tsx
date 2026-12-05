@@ -44,6 +44,12 @@ export function MarkdownContent({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypePrism, { ignoreMissing: true }]]}
         components={{
+          h1: ({ node, ...props }) => (
+            <h1
+              {...props}
+              {...getHeadingAnchor(node?.position?.start.offset)}
+            />
+          ),
           h2: ({ node, ...props }) => (
             <h2
               {...props}

@@ -53,7 +53,7 @@
   font-size: 1.09em;
 }
 
-.markdown :where(h2[id], h3[id]) {
+.markdown :where(h1[id], h2[id], h3[id]) {
   scroll-margin-block-start: var(--article-anchor-offset, 0px);
 }
 

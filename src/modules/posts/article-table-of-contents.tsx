@@ -9,6 +9,13 @@ function closeMobileContents(event: MouseEvent<HTMLAnchorElement>) {
   event.currentTarget.closest("details")?.removeAttribute("open");
 }
 
+function getHeadingIds(sections: ArticleOutlineSection[]): string[] {
+  return sections.flatMap(({ id, children }) => [
+    id,
+    ...getHeadingIds(children),
+  ]);
+}
+
 export function ArticleTableOfContents({
   sections,
 }: {
@@ -17,9 +24,8 @@ export function ArticleTableOfContents({
   const [activeId, setActiveId] = useState<string | null>(null);
 
   useEffect(() => {
-    const headings = sections
-      .flatMap((section) => [section, ...section.children])
-      .map(({ id }) => document.getElementById(id))
+    const headings = getHeadingIds(sections)
+      .map((id) => document.getElementById(id))
       .filter((heading) => heading !== null);
     if (headings.length === 0) return;
 
@@ -53,41 +59,35 @@ export function ArticleTableOfContents({
     };
   }, [sections]);
 
-  function renderLink(id: string, title: string, nested = false) {
+  function renderSections(items: ArticleOutlineSection[], nested = false) {
     return (
-      <a
-        href={`#${encodeURIComponent(id)}`}
-        aria-current={id === activeId ? "location" : undefined}
-        onClick={closeMobileContents}
-        className={`block rounded-md px-2.5 py-1.5 leading-5 wrap-anywhere transition-colors hover:bg-emerald-50 hover:text-emerald-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 aria-[current=location]:bg-emerald-100/80 aria-[current=location]:text-emerald-950 ${nested ? "text-slate-600" : "font-medium text-slate-800"}`}
+      <ul
+        className={
+          nested
+            ? "mt-1 ml-3 space-y-1 border-l border-emerald-900/15 pl-2"
+            : "space-y-1 text-sm"
+        }
+        role="list"
       >
-        {title}
-      </a>
+        {items.map(({ id, title, children }) => (
+          <li key={id}>
+            <a
+              href={`#${encodeURIComponent(id)}`}
+              aria-current={id === activeId ? "location" : undefined}
+              onClick={closeMobileContents}
+              className={`block rounded-md px-2.5 py-1.5 leading-5 wrap-anywhere transition-colors hover:bg-emerald-50 hover:text-emerald-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 aria-[current=location]:bg-emerald-100/80 aria-[current=location]:text-emerald-950 ${nested ? "text-slate-600" : "font-medium text-slate-800"}`}
+            >
+              {title}
+            </a>
+            {children.length > 0 && renderSections(children, true)}
+          </li>
+        ))}
+      </ul>
     );
   }
 
   const navigation = (
-    <nav aria-label="文章目录">
-      <ul className="space-y-1 text-sm" role="list">
-        {sections.map(({ id, title, children }) => (
-          <li key={id}>
-            {renderLink(id, title)}
-            {children.length > 0 && (
-              <ul
-                className="mt-1 ml-3 space-y-1 border-l border-emerald-900/15 pl-2"
-                role="list"
-              >
-                {children.map((child) => (
-                  <li key={child.id}>
-                    {renderLink(child.id, child.title, true)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <nav aria-label="文章目录">{renderSections(sections)}</nav>
   );
 
   return (
